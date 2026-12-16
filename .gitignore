@@ -1,0 +1,26 @@
+# Local builds and caches
+/bin/
+/dist/
+/ferry
+/ferry.exe
+*.test
+*.test.exe
+coverage.out
+__pycache__/
+.DS_Store
+
+# Device state, credentials and logs
+.ferry/
+.env
+.env.*
+*.recovery
+*.key
+*.pem
+state.db*
+control.sock
+activity.log*
+*.log
+
+# Local design notes and run records
+/docs/design.md
+/docs/verification.md

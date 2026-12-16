@@ -1,0 +1,407 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var version = "dev"
+
+const usage = `Ferry · peer-to-peer folder sync
+  help    version    identity
+  init [--name NAME] [--port 7417]
+  add GROUP PATH [--profile obsidian-agent]
+  join GROUP PATH --owner HOST[:PORT]    requests
+  approve GROUP REQUEST --read-only|--read-write    revoke GROUP DEVICE
+  peers    doctor    run    service install|start|stop|uninstall
+  recovery export GROUP --output FILE    recovery import GROUP PATH --input FILE --peer HOST
+  sync GROUP [--dry-run | --apply-plan ID] [--require NAME | --all] [--timeout 30s]
+  status [GROUP]    pause GROUP    resume GROUP
+  history GROUP FILE     restore GROUP FILE [--version ID] [--output PATH]
+  conflicts GROUP        resolve GROUP ID --use-file PATH
+  trash GROUP            deletions GROUP [--confirm ID | --cancel ID]
+  ignore explain GROUP PATH     ignore publish GROUP
+Set FERRY_HOME to change the state directory. Use --json for automation.`
+
+type options map[string]string
+
+func parse(args []string) ([]string, options, error) {
+	var pos []string
+	opts := options{}
+	for i := 0; i < len(args); i++ {
+		s := args[i]
+		if !strings.HasPrefix(s, "--") {
+			pos = append(pos, s)
+			continue
+		}
+		switch s {
+		case "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
+			opts[s] = "true"
+		case "--version", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
+			i++
+			if i >= len(args) || strings.HasPrefix(args[i], "--") {
+				return nil, nil, fmt.Errorf("missing value for %s", s)
+			}
+			opts[s] = args[i]
+		default:
+			return nil, nil, fmt.Errorf("unknown option %s", s)
+		}
+	}
+	return pos, opts, nil
+}
+func response(v result, code int, e error) ([]byte, int) {
+	if v == nil {
+		v = result{}
+	}
+	if e != nil {
+		v["error"] = e.Error()
+		if code == 0 {
+			code = 1
+		}
+		if errors.Is(e, denied) {
+			code = 6
+		}
+	}
+	return encode(v), code
+}
+func showFolder(v result) {
+	status := "ready"
+	if v["paused"] == true {
+		status = "paused"
+	} else if v["role"] == "" {
+		status = "pending or revoked"
+	} else if v["last_error"] != "" || v["pending"] != nil {
+		status = "attention"
+	}
+	fmt.Printf("%s  %s  ·  %v files  ·  %s  ·  %s\n", v["folder"], v["path"], v["files"], v["role"], status)
+	offline, _ := v["offline"].(map[string]any)
+	last, _ := v["last_contact"].(map[string]any)
+	members, _ := v["members"].(map[string]any)
+	for _, key := range slices.Sorted(maps.Keys(members)) {
+		if key == v["self"] {
+			continue
+		}
+		m, _ := members[key].(map[string]any)
+		state := "waiting"
+		if timestamp, ok := last[key].(float64); ok {
+			state = "last sync " + time.Unix(int64(timestamp), 0).Local().Format(time.RFC3339)
+		}
+		if why, ok := offline[fmt.Sprint(m["Name"])]; ok {
+			state = "offline · " + fmt.Sprint(why)
+		}
+		fmt.Printf("  %-20s %-12s %s\n", m["Name"], m["Role"], state)
+	}
+	conflicts, _ := v["conflicts"].([]any)
+	fmt.Printf("  %d conflicts · %v backups · %v quarantined\n", len(conflicts), v["backups"], v["quarantined"])
+	if v["pending"] != nil || v["requests"] != float64(0) {
+		fmt.Printf("  Check ferry deletions %s\n", v["folder"])
+	}
+	if v["last_error"] != "" {
+		fmt.Println(" ", v["last_error"])
+	}
+	if warnings, ok := v["warnings"].([]any); ok && len(warnings) > 0 {
+		fmt.Println("  Skipped:", warnings)
+	}
+}
+func main() {
+	home := os.Getenv("FERRY_HOME")
+	if home == "" {
+		dir, e := os.UserHomeDir()
+		if e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		home = filepath.Join(dir, ".ferry")
+	}
+	out, code := runCLI(home, os.Args[1:])
+	if slices.Contains(os.Args, "--json") {
+		fmt.Println(string(out))
+	} else {
+		var v result
+		if json.Unmarshal(out, &v) == nil {
+			if _, ok := v["folder"]; ok && v["files"] != nil {
+				showFolder(v)
+			} else if groups, ok := v["folders"].(map[string]any); ok && v["device"] == nil {
+				if len(groups) == 0 {
+					fmt.Println("No folders. Use ferry add GROUP PATH or ferry join GROUP PATH --owner HOST.")
+				}
+				for _, key := range slices.Sorted(maps.Keys(groups)) {
+					if item, ok := groups[key].(map[string]any); ok {
+						showFolder(item)
+					}
+				}
+			} else if s, ok := v["help"]; ok {
+				fmt.Println(s)
+			} else {
+				for _, k := range slices.Sorted(maps.Keys(v)) {
+					value := v[k]
+					if s, ok := value.(string); ok {
+						fmt.Printf("%s  %s\n", k, s)
+					} else {
+						b, _ := json.MarshalIndent(value, "", "  ")
+						fmt.Printf("%s  %s\n", k, b)
+					}
+				}
+			}
+		} else {
+			fmt.Println(string(out))
+		}
+	}
+	os.Exit(code)
+}
+func runCLI(home string, args []string) ([]byte, int) {
+	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
+		return response(result{"version": version, "protocol": protocol}, 0, nil)
+	}
+	pos, opt, e := parse(args)
+	if e != nil {
+		return response(nil, 2, e)
+	}
+	if opt["--dry-run"] != "" && opt["--apply-plan"] != "" || opt["--require"] != "" && opt["--all"] != "" {
+		return response(nil, 2, errors.New("incompatible options"))
+	}
+	if len(pos) == 0 || pos[0] == "help" || opt["--help"] != "" {
+		return response(result{"help": usage}, 0, nil)
+	}
+	if pos[0] == "init" {
+		port := 7417
+		if v := opt["--port"]; v != "" {
+			port, _ = strconv.Atoi(v)
+		}
+		e = initHome(home, opt["--name"], port)
+		if e != nil {
+			return response(nil, 1, e)
+		}
+		return response(result{"initialized": home}, 0, nil)
+	}
+	if pos[0] == "service" {
+		if e := service(home, pos[1:]); e != nil {
+			return response(nil, 1, e)
+		}
+		return response(result{"service": pos[1]}, 0, nil)
+	}
+	for _, key := range []string{"--output", "--input"} {
+		if path := opt[key]; path != "" {
+			opt[key], e = filepath.Abs(expand(path))
+			if e != nil {
+				return response(nil, 2, e)
+			}
+		}
+	}
+	index := -1
+	if len(pos) == 3 && (pos[0] == "add" || pos[0] == "join") {
+		index = 2
+	}
+	if len(pos) == 4 && pos[0] == "recovery" && pos[1] == "import" {
+		index = 3
+	}
+	if index >= 0 {
+		if pos[index] == "" {
+			return response(nil, 2, errors.New("empty path"))
+		}
+		pos[index], e = filepath.Abs(expand(pos[index]))
+		if e != nil {
+			return response(nil, 2, e)
+		}
+	}
+	a, e := openApp(home)
+	if errors.Is(e, busy) && pos[0] != "run" {
+		return forward(home, pos, opt)
+	}
+	if e != nil {
+		return response(nil, 1, e)
+	}
+	defer a.close()
+	if pos[0] == "run" {
+		return a.run()
+	}
+	return a.command(pos, opt)
+}
+func (a *app) command(pos []string, opt options) ([]byte, int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out, code, e := a.localCommand(pos, opt)
+	return response(out, code, e)
+}
+func (a *app) localCommand(pos []string, opt options) (result, int, error) {
+	action := pos[0]
+	if action == "peers" || action == "doctor" {
+		return a.diagnose(action == "peers")
+	}
+	args := pos[1:]
+	if action == "join" && len(args) == 2 {
+		return a.join(args[0], args[1], opt["--owner"])
+	}
+	if action == "requests" {
+		out := result{}
+		for k, g := range a.groups {
+			if g.Policy.Owner == a.key {
+				out[k] = g.Requests
+			}
+		}
+		return result{"requests": out}, 0, nil
+	}
+	if action == "recovery" {
+		return a.recovery(args, opt)
+	}
+	if action == "identity" {
+		return result{"name": a.cfg.Name, "key": a.key}, 0, nil
+	}
+	if action == "ignore" && len(args) > 0 {
+		action += " " + args[0]
+		args = args[1:]
+	}
+	if action == "status" && len(args) == 0 {
+		out := result{}
+		for k, g := range a.groups {
+			out[k] = a.status(k, g)
+		}
+		return result{"folders": out}, 0, nil
+	}
+	if len(args) == 0 {
+		return nil, 2, errors.New("group required")
+	}
+	name := args[0]
+	g := a.groups[name]
+	if action == "add" {
+		if len(args) != 2 || g != nil || !portable(name) || strings.Contains(name, "/") {
+			return nil, 2, errors.New("add requires a new group and path")
+		}
+		p, e := a.folder(args[1])
+		if e != nil {
+			return nil, 1, e
+		}
+		g = newGroup(p)
+		rules, e := readRules(g)
+		if e != nil {
+			return nil, 1, e
+		}
+		g.Profile = opt["--profile"]
+		if g.Profile != "" && g.Profile != "obsidian-agent" {
+			return nil, 2, errors.New("unknown profile")
+		}
+		if g.Profile == "obsidian-agent" {
+			rules = append(rules, ".obsidian/")
+		}
+		g.Policy.Rules = rules
+		_, key, e := ed25519.GenerateKey(rand.Reader)
+		if e != nil {
+			return nil, 1, e
+		}
+		a.takeOwnership(&g.Policy, key)
+		if e = exclusive(filepath.Join(a.home, g.Policy.ID+".recovery"), key.Seed()); e != nil {
+			return nil, 1, e
+		}
+		a.groups[name] = g
+		if e = a.refresh(name); e != nil {
+			return nil, 1, e
+		}
+		a.notify()
+		return a.status(name, g), 0, nil
+	}
+	if g == nil {
+		return nil, 2, errors.New("unknown group")
+	}
+	var arg string
+	if len(args) > 1 {
+		arg = filepath.ToSlash(args[1])
+	}
+	switch action {
+	case "status":
+		return a.status(name, g), 0, nil
+	case "sync":
+		return a.syncGroup(name, opt)
+	case "approve", "revoke":
+		return a.permissions(name, action, arg, opt)
+	case "pause", "resume":
+		a.disconnect(name)
+		g.Paused = action == "pause"
+		a.notify()
+		return result{"paused": g.Paused}, 0, a.save(name)
+	case "history":
+		return result{"versions": history(a, g, arg)}, 0, nil
+	case "restore":
+		if out := opt["--output"]; out != "" {
+			if e := a.extract(g, arg, opt["--version"], out); e != nil {
+				return nil, 1, e
+			}
+			return result{"exported": out}, 0, nil
+		}
+		if e := a.restore(name, arg, opt["--version"]); e != nil {
+			return nil, 1, e
+		}
+		a.notify()
+		return result{"restored": arg}, 0, nil
+	case "conflicts":
+		return result{"conflicts": g.conflicts()}, 0, nil
+	case "resolve":
+		if !g.writable(a.key) {
+			return nil, 6, denied
+		}
+		for _, c := range g.conflicts() {
+			if c.ID == arg {
+				use := filepath.ToSlash(opt["--use-file"])
+				if !slices.Contains(c.Paths, use) {
+					return nil, 2, errors.New("select a conflict path")
+				}
+				files, e := a.snapshot(name)
+				if e != nil {
+					return nil, 1, e
+				}
+				if files[use].Hash == "" {
+					return nil, 5, errors.New("selected file missing")
+				}
+				for _, p := range c.Paths {
+					if p != use && files[p].Hash != g.Disk[p].Hash {
+						return nil, 5, errors.New("another conflict variant has changed")
+					}
+				}
+				actual := maps.Clone(g.Disk)
+				actual[use] = files[use]
+				a.record(g, g.Revisions[c.Heads[0]].Path, files[use].Hash, c.File, c.Heads)
+				a.notify()
+				return result{"resolved": arg}, 0, a.apply(name, actual)
+			}
+		}
+		return nil, 5, errors.New("unknown or changed conflict")
+	case "trash":
+		items := map[string][]revision{}
+		for p := range g.KnownDeletes {
+			items[p] = history(a, g, p)
+		}
+		return result{"deleted": items, "local_backups": g.Backups}, 0, nil
+	case "deletions":
+		return a.deletions(name, opt)
+	case "ignore explain":
+		return result{"rule": a.rule(name, arg)}, 0, nil
+	case "ignore publish":
+		if a.key != g.Policy.Owner {
+			return nil, 6, denied
+		}
+		rules, e := readRules(g)
+		if e != nil {
+			return nil, 1, e
+		}
+		if g.Profile == "obsidian-agent" {
+			rules = append(rules, ".obsidian/")
+		}
+		g.Policy.Rules = rules
+		a.sign(&g.Policy)
+		a.notify()
+		return result{"published": g.Policy.Serial}, 0, a.save(name)
+	}
+	return nil, 2, errors.New("unknown command; see ferry help")
+}
+func (a *app) status(name string, g *group) result {
+	return result{"self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
+}

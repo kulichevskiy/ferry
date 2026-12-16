@@ -1,0 +1,70 @@
+# Contributing to Ferry
+
+Use [the installation guide](README.md) to try Ferry and [the agent runbook](docs/agent-setup.md) for deployment tasks. Please report security issues through [the private process](SECURITY.md).
+
+## Report a bug
+
+Open a [GitHub issue](https://github.com/kulichevskiy/ferry/issues/new) with your OS and architecture, Ferry revision, number of devices, their roles and whether you used a service or foreground process. Include the smallest sequence of commands that reproduces the problem, expected result, actual result and exit codes. Use disposable files and aliases like `writer` and `worker`.
+
+Remove personal directories, IPs, peer identifiers, folder names, key material and document contents. Never attach a real state directory or raw diagnostic dump.
+
+## Local development
+
+Use Go 1.25.1+ and a C compiler for the race detector. The default tests use temporary directories and loopback TLS. They require permission to bind to local ports and create local control sockets. They do not require a live tailnet.
+
+```sh
+git clone https://github.com/kulichevskiy/ferry.git
+cd ferry
+go mod download
+go mod verify
+go mod tidy -diff
+gofmt -l *.go
+go vet ./...
+go test -race -count=1 ./...
+go build -trimpath -o ./bin/ferry .
+./bin/ferry version --json
+```
+
+Run `go test -count=1 ./...` where the race detector is unavailable. Use a short temporary directory such as `TMPDIR=/tmp` on macOS if a control socket path becomes too long. Keep `FERRY_NETWORK=loopback` confined to tests. It selects a random port on 127.0.0.1. Use `doctor --json` to find the test listener. For manual tests give each process a different temporary `FERRY_HOME` and a separate temporary root.
+
+### Code map
+
+| Area | Files |
+| --- | --- |
+| Commands, JSON, exit codes | `main.go`, `cli_test.go` |
+| Device configuration and persisted group state | `state.go` |
+| File scanning, ignore rules and platform file IDs | `files.go`, `identity_*.go` |
+| Revision history, changes, conflicts and deletion decisions | `sync.go`, `merge.go`, `maintenance.go` |
+| Tailnet, TLS, group policy and peer exchange | `network.go`, `membership.go`, `exchange.go` |
+| Foreground daemon, file watcher and background services | `daemon.go`, `service_*.go` |
+| Multi-device behavior and opt-in load tests | `exchange_test.go` |
+
+To run a focused test use `go test -count=1 -run '^TestFirstPlan$' .`. For optional local load tests reserve about 5 GB of free disk space. These measure loopback behavior.
+
+```sh
+FERRY_BENCH=1 go test -count=1 -timeout 8m -v -run 'TestScale|TestDeliveryDistribution'
+```
+
+## Pull requests
+
+Keep changes focused. Add a regression test for behavior changes. For sync changes, verify both copies and test a second pass with no changes. Document any protocol, state, trust or compatibility impact. Keep CLI help, [English](README.md) and [Russian](README.ru.md) instructions and agent examples consistent. Describe what you tested and which platforms remain unverified.
+
+## Packaging
+
+Use a clean checkout containing only reviewed source files. The helper requires Python 3.8+, Go, and OpenSSH with `ssh-keygen -Y`. It creates local ZIPs for five targets, third-party notices, a source ZIP, `SHA256SUMS` and an OpenSSH signature. It never uploads artifacts. Use a fresh version name on each run.
+
+```sh
+python3 scripts/package.py local-check --test-key
+```
+
+That command generates an ephemeral key for local checks only. Never distribute these archives as a trusted release. On Apple Silicon, test the installer in a temporary directory as follows. Adjust the archive name for other platforms.
+
+```sh
+out=dist/local-check
+dest=$(mktemp -d)
+python3 scripts/install.py "$out/ferry-local-check-darwin-arm64.zip" \
+  --signers "$out/allowed_signers" --bin "$dest"
+"$dest/ferry" version --json
+```
+
+For an independently signed distribution, replace `--test-key` with `--key /absolute/path/to/signing-key` and `local-check` with the reviewed version. Keep the key outside the checkout. Verify the archive contents, notices and digests before sharing them. Distribute the trusted public key separately. The installer uses the OpenSSH namespace `ferry-release` and principal `ferry`. See the [offline install instructions](README.md#update).
