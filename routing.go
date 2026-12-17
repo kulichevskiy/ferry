@@ -36,6 +36,12 @@ func (a *app) direct(g *group, key string) []hop {
 			}
 		}
 	}
+	if d.NoSSH {
+		ssh = ""
+	}
+	if d.NoTailnet {
+		tail = ""
+	}
 	var list []hop
 	if tail != "" {
 		list = append(list, hop{address: tail})
@@ -224,14 +230,16 @@ func (a *app) waitRelay(ctx context.Context, k string, routes []hop) {
 		attempt, cancel := context.WithTimeout(ctx, 7*time.Minute)
 		l, _, e := a.openRoute(attempt, routes, k)
 		if e == nil {
+			stop := context.AfterFunc(ctx, func() { l.SetDeadline(time.Now()) })
 			l.SetDeadline(time.Now().Add(16 * time.Second))
 			if e = l.send(frame{Kind: "relay-wait"}); e == nil {
 				var f frame
 				f, e = l.recv()
 				if e == nil && f.Kind == "ready" {
-					a.acceptVia(ctx, l, true, true)
+					a.acceptVia(ctx, l, true, k)
 				}
 			}
+			stop()
 			l.Close()
 		}
 		cancel()
@@ -314,7 +322,7 @@ func (a *app) links(ctx context.Context) {
 						if err != nil {
 							return
 						}
-						wg.Go(func() { a.acceptVia(ctx, c, !a.ssh(), false) })
+						wg.Go(func() { a.acceptVia(ctx, c, !a.ssh(), "") })
 					}
 				})
 			}

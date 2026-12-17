@@ -65,6 +65,7 @@ var helpPages = map[string]string{
 	"": `Ferry · Sync folders between computers over Tailscale or SSH
 
 Start here
+  ferry                 Open the dashboard or first-run wizard
   ferry init            Set up a folder interactively in a terminal
   ferry help start      Connect two computers step by step
   ferry help devices    Add a computer or remove its access
@@ -77,6 +78,8 @@ Everyday use
   ferry doctor          Check the listener, watcher and folders
 
 Commands
+  Setup        discover, provision, connect, test, invitations, invite, accept
+  Management   device, route, disconnect, trust, settings, events, preview
   Device       init, identity, peers, doctor, version
   Access       join, requests, approve, revoke
   Folders      add, status, sync, pause, resume, ignore
@@ -84,7 +87,8 @@ Commands
   Operations   run, service, recovery, help
 
 Use ferry help COMMAND or ferry COMMAND --help, e.g. ferry sync --help.
-Use --json for scripts. FERRY_HOME selects the local state directory.`,
+Use --json for scripts. Use --dry-run then --apply-plan ID for grants.
+--yes never authorizes provisioning or access changes. FERRY_HOME selects the local state directory.`,
 
 	"help": `ferry help [TOPIC]
 ferry COMMAND [SUBCOMMAND] --help
@@ -98,10 +102,10 @@ before init. Add --json to read the same text from the help field.`,
 
 	"start": `Connect two computers
 
-Run ferry init in a terminal on each computer for guided setup. Start
-on the owner, choose a local folder and keep the owner online. On the
-other device, join the same group. Compare both keys, review access
-and confirm the first exchange. See ferry help init for details.
+Run ferry on the owner. Select a folder and Connect a device. Choose
+an SSH host, check the server identity and review installation and access.
+See ferry help connect to do the same from a script. Check ferry status
+and run ferry test GROUP --peer NAME for an optional temporary probe.
 
 Manual setup
 Use Tailscale on both devices and allow TCP 7417 between them. For SSH,
@@ -225,7 +229,8 @@ ferry --version
 Show the build version and protocol. Compare both devices before pairing.
 Source builds can report dev. Use the same build on both machines.`,
 
-	"add": `ferry add GROUP PATH [--profile obsidian-agent]
+	"add": `ferry add GROUP PATH [--profile PROFILE]
+See ferry help settings for available profiles.
 
 Create a new group on its owner and scan the folder. Replace "$FOLDER"
 with your chosen local path. Ferry creates missing directories. Check the
@@ -241,6 +246,11 @@ join on the other devices. Running add twice creates independent groups.
 See ferry help devices for the next steps.`,
 
 	"join": `ferry join GROUP PATH --owner HOST[:PORT]
+ferry join GROUP PATH --via HOST --peer SERVER_KEY --key OWNER_KEY
+
+Use the second form through an enrolled storage peer. Independently
+check both keys. The server queues a signed request for the owner.
+Repeat sync --dry-run after approval before the first merge.
 
 Request access from a new member. Use the owner's exact group name.
 Replace "$FOLDER" with a local path. Ferry creates missing directories.
@@ -296,9 +306,10 @@ Offline devices can still have the old policy. Revocation affects one
 group and leaves existing files on disk. If a device is lost, also
 restrict its Tailscale or SSH access.`,
 
-	"sync": `ferry sync GROUP [--dry-run | --apply-plan ID]
+	"sync": `ferry sync [GROUP] [--dry-run | --apply-plan ID]
                  [--require NAME | --all] [--timeout DURATION] [--json]
 
+With no group, sync every active group.
 Exchange changes in both directions now. Use ferry status to find GROUP.
 The other device must be running Ferry. For one-way SSH access, start
 the sync on the device that can open the SSH connection.
@@ -353,7 +364,10 @@ The requests count here refers to deletion proposals.
 Status shows past contacts. To verify a connection now, use
 ferry sync notes --require NAME. See ferry help sync for exit codes.`,
 
-	"doctor": `ferry doctor
+	"doctor": `ferry doctor [--fix [--dry-run | --apply-plan ID]]
+
+Review service startup or retry actions with --fix. Apply only the
+reviewed plan. Missing roots and unknown identities require inspection.
 
 Check the configured transport, listener, watcher, storage and folders.
 
@@ -509,7 +523,7 @@ merge them automatically.
 Compare the files in each entry's paths. Keep a backup before choosing
 a version. Use the entry's id and see ferry help resolve.`,
 
-	"resolve": `ferry resolve GROUP ID --use-file PATH
+	"resolve": `ferry resolve GROUP ID (--use-file PATH | --keep-both)
 
 On a writable device, use ferry conflicts GROUP --json. Compare all
 variants and back them up. Select one listed relative path, or merge

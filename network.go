@@ -247,9 +247,10 @@ func (a *app) dialDirect(ctx context.Context, addr, pin string, ssh bool) (link,
 	return link{conn, peerKey(conn.ConnectionState())}, nil
 }
 func (a *app) accept(ctx context.Context, raw net.Conn) {
-	a.acceptVia(ctx, raw, a.ssh(), false)
+	a.acceptVia(ctx, raw, a.ssh(), "")
 }
-func (a *app) acceptVia(ctx context.Context, raw net.Conn, local, via bool) {
+func (a *app) acceptVia(ctx context.Context, raw net.Conn, local bool, relay string) {
+	via := relay != ""
 	defer raw.Close()
 	raw.SetDeadline(time.Now().Add(10 * time.Second))
 	if !via && local {
@@ -292,6 +293,17 @@ func (a *app) acceptVia(ctx context.Context, raw net.Conn, local, via bool) {
 		return
 	}
 	defer a.mu.Unlock()
+	if f.Kind == "sync" || f.Kind == "probe" {
+		for _, g := range a.groups {
+			if g.Policy.ID != f.Group {
+				continue
+			}
+			if via && g.Routing.Mode == "direct" || g.Routing.Mode == "relay" && (!via || g.Routing.Via != relay) {
+				l.send(frame{Error: "route disabled"})
+				return
+			}
+		}
+	}
 	raw.SetDeadline(time.Now().Add(6 * time.Minute))
 	if e = a.incoming(l, f); e != nil {
 		msg := "peer failed to apply changes"

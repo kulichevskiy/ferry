@@ -17,6 +17,7 @@ import (
 
 // Local only. In particular an advertised address is never an SSH argument.
 type knownDevice struct {
+	NoSSH, NoTailnet                          bool
 	TrustID                                   string
 	Relay                                     bool
 	Name, SSH, Tailnet, Base, Trust, Identity string
@@ -37,7 +38,7 @@ func (a *app) loadBook() error {
 	a.book.Devices = map[string]knownDevice{}
 	e := a.db.QueryRow("SELECT data FROM local_settings WHERE id=1").Scan(&b)
 	if errors.Is(e, sql.ErrNoRows) {
-		return nil
+		return sql.ErrNoRows
 	}
 	if e != nil {
 		return e
@@ -165,6 +166,9 @@ func (a *app) plannedCommand(pos []string, opt options) (result, int, error) {
 	if opt["--yes"] != "" && action != "test" && action != "sync" && action != "status" && action != "discover" {
 		return nil, 2, errors.New("--yes cannot approve this action")
 	}
+	if action == "sync" && opt["--apply-plan"] != "" && len(pos) == 2 && a.groups[pos[1]] != nil && !a.groups[pos[1]].Initial {
+		return nil, 5, errors.New("initial plan already applied or stale")
+	}
 	if action == "sync" || opt["--dry-run"] == "" && opt["--apply-plan"] == "" {
 		return a.localCommand(pos, opt)
 	}
@@ -180,6 +184,23 @@ func (a *app) plannedCommand(pos []string, opt options) (result, int, error) {
 	state := map[string]any{}
 	for name, g := range a.groups {
 		state[name] = []any{g.Policy, g.Requests, g.Disk, g.Pending, g.Proposals, g.Paused, g.Profile, g.Path, g.RootID, g.Routing, g.Offers, g.Retention, g.LocalRules}
+	}
+	if (action == "restore" || action == "resolve" || action == "ignore" || action == "settings" || action == "deletions") && len(pos) >= 2 {
+		name := pos[1]
+		if name == "publish" && len(pos) > 2 {
+			name = pos[2]
+		}
+		if g := a.groups[name]; g != nil {
+			files, e := a.inventory(name, g)
+			if e != nil {
+				return nil, 1, e
+			}
+			rules, e := readRules(g)
+			if e != nil {
+				return nil, 1, e
+			}
+			state[name] = []any{state[name], files, rules}
+		}
 	}
 	var loc location
 	var settings result

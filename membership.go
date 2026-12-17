@@ -82,6 +82,21 @@ func (a *app) enroll(l link, f frame) error {
 	return l.send(frame{Kind: "pending"})
 }
 func (a *app) requestAccess(ctx context.Context, name string) error {
+	// Approval and a polling join can contend on the owner's group lock.
+	// Retry only a transient refusal with the same request and pinned keys.
+	for attempt := 0; ; attempt++ {
+		e := a.requestAccessOnce(ctx, name)
+		if e == nil || e.Error() != "peer busy" || attempt >= 4 {
+			return e
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(1<<attempt) * 100 * time.Millisecond):
+		}
+	}
+}
+func (a *app) requestAccessOnce(ctx context.Context, name string) error {
 	g := a.groups[name]
 	addr := g.OwnerAddress
 	if a.ssh() && g.SSH != nil {

@@ -13,3 +13,9 @@ T01 integrated in 8127d6b. macOS arm64 Go 1.26.5, input bd2016de1a0b736415520f8c
 ## T03
 
 T02 integrated in a5dee39. macOS arm64 Go 1.26.5, input 70430c78aecb177cfb18272cb0f985a7a6e343fdb466ecb98f11de6e988d2417. Same Basic gates and race suite passed. Tests cover profiles and preservation of excluded copies, independent retention, previews and keep-both across sync, notification thresholds and stale repair plans. Native OS notifications suppressed under loopback. Claim T04.
+
+## T04
+
+T03 integrated in 84aa9da. Combined product snapshot and local review are recorded in review.md. Mac arm64 Go 1.26.5 passed all T01 Basic gates for 6ab79af7b8d12db9ba75a0124d161f7d90a333b035ffa043588ea3a4b16339c0 and for final 2c1d481cb079075f5721492a5efcc0c5d1012ff13dd07046280f6643791909b6. An additional network-isolated Linux arm64 Go 1.26.12 container with vendored modules revealed a client exit-status race in the fixture and contention during approval. After fixes, four repetitions of TestSSHOwnerConnect and TestWizardFirstSync, go vet and the full race suite passed on Linux.
+
+Observed bare executable in a pseudo-terminal with a new private state, empty root, folder checks, group creation, restart, dashboard and exit. Verified redirected help, JSON status and identity. Validated relative documentation links and installer digest. Test-key packaging preflight before Linux fixes built five targets and source. Checked all ZIPs, manifest, notices and isolated arm64 installation. Exclude test artifacts from publication. T04 local integration done. Next action is the draft PR, current-head CI and Codex review, expected-head merge and separately requested single signed release.

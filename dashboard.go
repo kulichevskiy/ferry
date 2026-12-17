@@ -264,6 +264,9 @@ func (w *wizard) pickDevice(n string) error {
 					continue
 				}
 			}
+			if target.Kind == "Paired" {
+				addr, e = w.ask("Verified SSH alias or user@host", "", false)
+			}
 			if target.Kind == "Tailscale" {
 				j, err := w.choose("How should "+addr+" connect?", "Set up via SSH on this host", "Wait for a request", "Back")
 				if err != nil {
@@ -284,6 +287,7 @@ func (w *wizard) pickDevice(n string) error {
 				if j == 2 {
 					continue
 				}
+				addr, e = w.ask("Verified SSH alias or user@host", "", false)
 			}
 		}
 		if e != nil {
@@ -341,19 +345,19 @@ func (w *wizard) connectHost(n, host string) error {
 	w.ok("SSH connection established")
 	if r["installed"] != version {
 		method, _ := r["recommended"].(string)
-		opts := []string{"brew", "apt", "binary"}
-		if method == "prepare" {
-			method = "binary"
+		opts := []string{method}
+		if r["installed"] != "" {
+			if method == "custom" {
+				return errors.New("update the existing custom installation and restart its service first")
+			}
+			w.warn("Found Ferry " + fmt.Sprint(r["installed"]) + ". Stop its service before updating.")
+		} else {
+			for _, m := range []string{"brew", "apt", "binary"} {
+				if m != method {
+					opts = append(opts, m)
+				}
+			}
 		}
-		slices.SortStableFunc(opts, func(x, y string) int {
-			if x == method {
-				return -1
-			}
-			if y == method {
-				return 1
-			}
-			return 0
-		})
 		chosen, e := w.pick("Install or update Ferry on "+host+"? APT adds the repository system-wide.", opts)
 		if e != nil || chosen == "" {
 			return e

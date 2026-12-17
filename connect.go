@@ -135,6 +135,22 @@ func (a *app) bridgeCommand(payload string) (result, int, error) {
 	if e != nil {
 		return nil, 1, e
 	}
+	var trustPath string
+	if q.Trust != "" && q.Trust != "ask" {
+		if e := validBase(q.Trust); e != nil {
+			return nil, 2, e
+		}
+		trustPath, e = filepath.EvalSymlinks(expand(q.Trust))
+		home, _ := os.UserHomeDir()
+		if e != nil || trustPath == home || filepath.Dir(trustPath) == trustPath || overlaps(trustPath, a.home) {
+			return nil, 2, errors.New("choose an existing dedicated directory for trusted setup")
+		}
+		st, e := os.Stat(trustPath)
+		if e != nil || !st.IsDir() {
+			return nil, 2, errors.New("invalid trust directory")
+		}
+		loc.Stamp = hash(encode([]string{loc.Stamp, trustPath, fileIdentity(trustPath)}))
+	}
 	if q.Action == "attach" {
 		p := q.Policy
 		if p == nil || !p.valid() || p.Owner != q.Owner || p.Members[a.key].Name != a.cfg.Name || q.Key != a.key || loc.Stamp != q.Stamp {
@@ -185,16 +201,11 @@ func (a *app) bridgeCommand(payload string) (result, int, error) {
 		d := a.book.Devices[q.Owner]
 		d.Name = p.Members[q.Owner].Name
 		if q.Trust != "" {
-			if e := validBase(q.Trust); e != nil {
-				return nil, 2, e
-			}
 			d.Trust = q.Trust
-			if d.Trust != "ask" {
-				d.Trust, e = filepath.EvalSymlinks(expand(d.Trust))
-				if e != nil {
-					return nil, 1, e
-				}
-				d.TrustID = fileIdentity(d.Trust)
+			d.TrustID = ""
+			if trustPath != "" {
+				d.Trust = trustPath
+				d.TrustID = fileIdentity(trustPath)
 			}
 		}
 		a.book.Devices[q.Owner] = d
@@ -346,6 +357,7 @@ func (a *app) connect(args []string, opt options) (result, int, error) {
 	d := a.book.Devices[loc.Key]
 	d.Name = loc.Device
 	d.SSH = host
+	d.NoSSH = false
 	if q.Relay {
 		d.Relay = true
 	}

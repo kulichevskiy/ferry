@@ -80,4 +80,6 @@ python3 scripts/install.py "$out/ferry-local-check-darwin-arm64.zip" \
 "$dest/ferry" version --json
 ```
 
+For an official release use `--agent` with the matching private key loaded in a temporary signing agent. The helper uses the public key in `scripts/apt/allowed_signers`. Upload only the six ZIPs, `install.sh`, `SHA256SUMS` and `SHA256SUMS.sig`.
+
 For an independently signed distribution, replace `--test-key` with `--key /absolute/path/to/signing-key` and `local-check` with the reviewed version. Keep the key outside the checkout. Verify the archive contents, notices and digests before sharing them. Distribute the trusted public key separately. The installer uses the OpenSSH namespace `ferry-release` and principal `ferry`. See the [offline install instructions](docs/guide.md#update).

@@ -4,7 +4,7 @@ Ferry syncs folders between your computers over Tailscale or SSH. Each computer 
 
 Save a whiteboard photo in Obsidian on your laptop. An agent on your Mac mini can turn the photo into a Markdown checklist. Ferry syncs the checklist back to your laptop without a plugin or a cloud drive.
 
-Run `ferry init` on each computer. The wizard checks your folder and permissions, helps you connect the devices and previews the first sync.
+Start on the computer that will control access. Ferry can install itself on a server over SSH.
 
 ## Install without Go
 
@@ -23,14 +23,14 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
 ## Connect two computers
 
 ```sh
-ferry init
+ferry
 ```
 
-1. On the first computer, choose a folder and **start a new sync**. Keep Ferry running.
-2. On the second, choose a local folder and **join an existing sync**. Use the same connection method and group name. The folder paths can differ.
-3. Compare both public keys and the request ID. Grant access on the first computer and review the plan on the second.
+1. Choose a folder, **Start a new sync** and **Connect a device**.
+2. Pick an SSH server or type `user@host`. Verify the keys and paths. Review installation and the first sync plan.
+3. Choose **Test synchronization** to check both directions. Run `ferry` again to open the dashboard.
 
-Run `ferry status` to check sync or `ferry help` for commands. [Walkthrough](docs/guide.md#wizard) · [Windows and direct downloads](docs/guide.md#install)
+Use `ferry status` to check sync and `ferry --help` for commands. [Walkthrough](docs/guide.md#wizard) · [Other installation methods](docs/guide.md#install)
 
 ## Ask your agent
 

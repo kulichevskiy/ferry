@@ -76,7 +76,15 @@ func sessionPath(home, host string) string {
 var installScript []byte
 
 const remotePath = `export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; `
-const inspectHost = remotePath + `if command -v ferry >/dev/null; then ferry version --json; elif command -v brew >/dev/null; then echo brew; elif command -v apt-get >/dev/null; then echo apt; else echo binary; fi`
+const inspectHost = remotePath + `if command -v ferry >/dev/null; then
+case "$(command -v ferry)" in
+  /opt/homebrew/bin/ferry|/usr/local/bin/ferry) if command -v brew >/dev/null && brew list --versions kulichevskiy/tap/ferry >/dev/null 2>&1; then echo brew; else echo custom; fi ;;
+  /usr/bin/ferry) if command -v dpkg-query >/dev/null && dpkg-query -W ferry >/dev/null 2>&1; then echo apt; else echo custom; fi ;;
+  "$HOME/.local/bin/ferry") echo binary ;;
+  *) echo custom ;;
+esac
+ferry version --json
+elif command -v brew >/dev/null; then echo brew; elif command -v apt-get >/dev/null; then echo apt; else echo binary; fi`
 const installAPT = `set -eu
 sourcefile=/etc/apt/sources.list.d/ferry.sources
 src=$(mktemp)
@@ -117,7 +125,7 @@ func sshRun(ctx context.Context, c config, host, script string, input []byte, in
 	cmd := exec.CommandContext(ctx, "ssh", flags...)
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(input)
-	if interactive {
+	if interactive || loopback() {
 		cmd.Stderr = os.Stderr
 	}
 	if tty {
@@ -229,14 +237,24 @@ func provisionCLI(home string, args []string, o options) ([]byte, int) {
 	var current struct{ Version, Protocol string }
 	method := o["--method"]
 	recommended := strings.TrimSpace(string(raw))
-	if json.Unmarshal(raw, &current) == nil && current.Version != "" {
-		recommended = "prepare"
+	manager, details, installed := strings.Cut(recommended, "\n")
+	if installed {
+		if manager != "apt" && manager != "brew" && manager != "binary" && manager != "custom" || json.Unmarshal([]byte(details), &current) != nil || current.Version == "" {
+			return response(nil, 1, errors.New("unexpected installed version response"))
+		}
+		recommended = manager
+		if current.Version == version {
+			recommended = "prepare"
+		}
 	} else if recommended != "brew" && recommended != "apt" && recommended != "binary" {
 		return response(nil, 1, errors.New("unexpected SSH response"))
 	}
 	out := result{"host": host, "method": method, "recommended": recommended, "installed": current.Version, "expected": version}
 	if method == "" || method == "inspect" {
 		return response(out, 0, nil)
+	}
+	if installed && (method == "apt" || method == "brew" || method == "binary") && method != manager {
+		return response(out, 5, errors.New("update the existing Ferry installation using its original method"))
 	}
 	script := ""
 	var data []byte

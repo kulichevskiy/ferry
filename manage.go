@@ -162,8 +162,10 @@ func (a *app) deviceCommand(pos []string, opt options) (result, int, error) {
 				target = ""
 			}
 			if args[1] == "ssh" {
+				d.NoSSH = target == ""
 				d.SSH = target
 			} else {
+				d.NoTailnet = target == ""
 				d.Tailnet = target
 			}
 		case "relay":

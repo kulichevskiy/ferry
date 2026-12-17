@@ -147,21 +147,26 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 	if joining && w.running() {
 		return errors.New("stop ferry run or the local Ferry service before joining, then run ferry init again to review the first sync")
 	}
-	connectNow := false
+	connectNow, waitNow := false, false
 	if !joining {
 		i, e := w.choose("How would you like to continue?", "Connect a device", "Wait for an access request", "Set up later")
 		if e != nil {
 			return e
 		}
 		connectNow = i == 0
+		waitNow = i == 1
 		if !existing {
 			cfg.Transport = transportSSH
 			if i == 2 {
 				cfg.Transport = ""
 			}
 		}
-		if existing && i == 2 {
-			connectNow = false
+		if waitNow && !existing {
+			transport, e := w.choose("Receive requests over", "Tailscale", "SSH to this computer")
+			if e != nil {
+				return e
+			}
+			cfg.Transport = []string{transportTailscale, transportSSH}[transport]
 		}
 	} else if !existing {
 		i, e := w.choose("Reach the other device via", "SSH", "Tailscale")
@@ -274,7 +279,10 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 	if connectNow {
 		return w.pickDevice(name)
 	}
-	return w.owner(name)
+	if waitNow {
+		return w.owner(name)
+	}
+	return nil
 }
 
 func validGroup(n string) bool {

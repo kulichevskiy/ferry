@@ -21,13 +21,20 @@ func sshBridgeFixture(ch ssh.NewChannel, d device) {
 	defer c.Close()
 	for r := range requests {
 		var cmd struct{ Value string }
-		if r.Type != "exec" || ssh.Unmarshal(r.Payload, &cmd) != nil || cmd.Value != remotePath+"exec ferry bridge" {
+		if r.Type != "exec" || ssh.Unmarshal(r.Payload, &cmd) != nil || (cmd.Value != remotePath+"exec ferry bridge" && cmd.Value != inspectHost) {
 			r.Reply(false, nil)
 			continue
 		}
 		r.Reply(true, nil)
 		b, e := io.ReadAll(c)
 		if e != nil {
+			return
+		}
+		if cmd.Value == inspectHost {
+			v, _ := runCLI(d.home, []string{"version", "--json"})
+			c.Write(append([]byte("apt\n"), v...))
+			c.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+			c.CloseWrite()
 			return
 		}
 		answer, code := runCLI(d.home, []string{"bridge-rpc", "--input-json", string(b)})
@@ -46,6 +53,14 @@ func TestSSHOwnerConnect(t *testing.T) {
 	addr := b.serve()
 	cfg, _ := testSSH(t, addr, b)
 	a := sshDevice(t, "owner", cfg)
+	a.cmd(5, "provision", "ferry-test", "--method", "binary", "--dry-run")
+	setup := []string{"provision", "ferry-test", "--method", "prepare", "--name", "storage"}
+	p := a.cmd(0, append(setup, "--dry-run")...)
+	a.cmd(5, append(setup, "--apply-plan", "wrong")...)
+	info := a.cmd(0, append(setup, "--apply-plan", p["plan"].(string))...)["remote"].(map[string]any)
+	if info["key"] != b.cmd(0, "identity")["key"] || info["running"] != true {
+		t.Fatal("wrong provisioned device")
+	}
 	a.put("note.md", "written on the laptop")
 	a.cmd(0, "add", "notes", a.root)
 	_, port, _ := net.SplitHostPort(addr)
@@ -89,6 +104,7 @@ func TestManagedProbeAndPlans(t *testing.T) {
 	a, b := pair(t, "--read-write")
 	b.cmd(0, "test", "kb")
 	a.cmd(2, "revoke", "kb", "hermes", "--yes")
+	a.cmd(2, "revoke", "kb", "hermes", "--apply-plan", "")
 	v := a.cmd(0, "revoke", "kb", "hermes", "--dry-run")
 	a.cmd(0, "pause", "kb")
 	a.cmd(5, "revoke", "kb", "hermes", "--apply-plan", fmt.Sprint(v["plan"]))
@@ -96,5 +112,110 @@ func TestManagedProbeAndPlans(t *testing.T) {
 	os.WriteFile(path, []byte("Host pod other *.example !test\nHost=work\n HostName wrong\n"), 0600)
 	if got := strings.Join(sshAliases(path), " "); got != "pod other work" {
 		t.Fatal(got)
+	}
+}
+
+func TestSSHThreeDeviceFlow(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("management fixture requires Unix paths")
+	}
+	t.Setenv("FERRY_NETWORK", "loopback")
+	server := sshDevice(t, "storage", "")
+	addr := server.serve()
+	cfg, _ := testSSH(t, addr, server)
+	laptop := sshDevice(t, "laptop", cfg)
+	mini := sshDevice(t, "mini", cfg)
+	_, port, _ := net.SplitHostPort(addr)
+	host := "ferry-test:" + port
+	laptop.put("start.md", "first")
+	laptop.cmd(0, "add", "notes", laptop.root)
+	args := []string{"connect", host, "--group", "notes", "--path", server.root}
+	plan := laptop.cmd(0, append(args, "--dry-run")...)
+	laptop.cmd(0, append(args, "--apply-plan", plan["plan"].(string))...)
+	req := mini.cmd(0, "join", "notes", mini.root, "--via", host, "--peer", idOf(server), "--key", idOf(laptop))
+	laptop.cmd(0, "sync", "notes", "--require", "storage")
+	laptop.cmd(0, "approve", "notes", req["request"].(string), "--read-write")
+	laptop.cmd(0, "sync", "notes", "--require", "storage")
+	mini.cmd(0, "sync", "notes", "--require", "storage")
+	mini.check("start.md", "first")
+	mini.put("image.png", "\x89PNG\x00")
+	mini.cmd(0, "sync", "notes", "--require", "storage")
+	server.check("image.png", "\x89PNG\x00")
+	server.put("while-offline.md", "reply")
+	mini.cmd(0, "sync", "notes", "--require", "storage")
+	mini.check("while-offline.md", "reply")
+	for _, file := range []string{"start.md", "image.png", "while-offline.md"} {
+		if err := os.Remove(filepath.Join(mini.root, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mini.cmd(5, "sync", "notes", "--require", "storage")
+	laptop.cmd(0, "sync", "notes", "--require", "storage")
+	laptop.check("while-offline.md", "reply")
+	pending := laptop.cmd(0, "deletions", "notes")["requests"].(map[string]any)
+	if len(pending) != 1 {
+		t.Fatalf("expected one forwarded removal, got %v", pending)
+	}
+	for _, r := range pending {
+		laptop.cmd(0, "deletions", "notes", "--cancel", r.(map[string]any)["ID"].(string))
+	}
+	laptop.cmd(0, "sync", "notes")
+	mini.cmd(0, "sync", "notes")
+	mini.check("start.md", "first")
+	base := t.TempDir()
+	server.cmd(0, "trust", "laptop", "--path", base)
+	laptop.cmd(0, "add", "other", t.TempDir())
+	laptop.cmd(0, "invite", "other", "storage", "--read-write")
+	laptop.cmd(0, "sync", "other")
+	if _, err := os.Stat(filepath.Join(base, "other")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(base, "existing"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	laptop.cmd(0, "add", "existing", t.TempDir())
+	laptop.cmd(0, "invite", "existing", "storage", "--read-write")
+	runCLI(laptop.home, []string{"sync", "existing"})
+	if _, ok := server.cmd(0, "status")["folders"].(map[string]any)["existing"]; ok {
+		t.Fatal("unreviewed existing root")
+	}
+}
+
+func TestSSHFallbackAndPinning(t *testing.T) {
+	t.Setenv("FERRY_NETWORK", "loopback")
+	a := sshDevice(t, "host", "")
+	a.cmd(0, "add", "kb", a.root)
+	addr := a.serve()
+	cfg, _ := testSSH(t, addr)
+	_, port, _ := net.SplitHostPort(addr)
+	b := sshDevice(t, "visitor", cfg)
+	attachDirect(t, a, b, "kb", "ferry-test:"+port)
+	b.cmd(0, "device", "host", "tailscale", "--target", "untrusted")
+	b.cmd(0, "sync", "kb", "--require", "host")
+	other := newDevice(t, "impostor")
+	b.cmd(0, "device", "host", "tailscale", "--target", other.serve())
+	b.cmd(6, "sync", "kb", "--require", "host")
+}
+
+func TestUpgradeDeviceBook(t *testing.T) {
+	_, b := pair(t, "--read-write")
+	app, err := openApp(b.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = app.db.Exec("DROP TABLE local_settings")
+	app.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.cmd(0, "device", "mac")
+	b.cmd(0, "device", "mac", "tailscale", "--target", "off")
+	if b.cmd(0, "device", "mac")["device"].(map[string]any)["NoTailnet"] != true {
+		t.Fatal("migration overrode explicit route choice")
+	}
+	fresh := device{t, t.TempDir(), t.TempDir()}
+	fresh.cmd(2, "init", "--yes")
+	if _, err := os.Stat(filepath.Join(fresh.home, "device.key")); !os.IsNotExist(err) {
+		t.Fatal("unsupported unattended init wrote a key")
 	}
 }

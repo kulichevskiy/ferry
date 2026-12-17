@@ -41,7 +41,7 @@ func (w *wizard) connections() error {
 	keys := slices.Sorted(maps.Keys(v.Devices))
 	items := []string{}
 	for _, k := range keys {
-		items = append(items, v.Devices[k].Name+" · "+k[:12])
+		items = append(items, v.Devices[k].Name+" · "+k[:min(12, len(k))])
 	}
 	toggle := func(on bool) string {
 		if on {

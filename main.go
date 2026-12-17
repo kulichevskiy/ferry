@@ -36,7 +36,7 @@ func parse(args []string) ([]string, options, error) {
 			opts[s] = "true"
 		case "--input-json", "--group", "--path", "--via", "--key", "--base", "--trust", "--method", "--mode", "--target", "--days", "--rules", "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
 			i++
-			if i >= len(args) || strings.HasPrefix(args[i], "--") || args[i] == "-h" {
+			if i >= len(args) || (s == "--apply-plan" && strings.TrimSpace(args[i]) == "") || strings.HasPrefix(args[i], "--") || args[i] == "-h" {
 				return nil, nil, fmt.Errorf("missing value for %s", s)
 			}
 			opts[s] = args[i]
@@ -164,6 +164,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if pos[0] == "version" {
 		return response(result{"version": version, "protocol": protocol}, 0, nil)
 	}
+	if opt["--yes"] != "" && !slices.Contains([]string{"status", "discover", "sync", "test"}, pos[0]) {
+		return response(nil, 2, errors.New("--yes cannot approve this action"))
+	}
 	if opt["--dry-run"] != "" && opt["--apply-plan"] != "" || opt["--require"] != "" && opt["--all"] != "" {
 		return response(nil, 2, errors.New("incompatible options"))
 	}
@@ -175,7 +178,7 @@ func runCLI(home string, args []string) ([]byte, int) {
 		return repairCLI(home, opt)
 	}
 	if pos[0] == "start-user-service" {
-		if opt["--dry-run"] != "" || loopback() {
+		if opt["--dry-run"] != "" || opt["--apply-plan"] != "" || opt["--yes"] != "" || loopback() {
 			return response(nil, 2, denied)
 		}
 		e = ensureService(home)

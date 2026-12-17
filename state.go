@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -272,7 +274,9 @@ func (a *app) load() error {
 	if e != nil {
 		return e
 	}
-	if e = a.loadBook(); e != nil {
+	e = a.loadBook()
+	migrateDevices := e == sql.ErrNoRows
+	if e != nil && !migrateDevices {
 		return e
 	}
 	rows, e := db.Query("SELECT name,state FROM folders")
@@ -292,7 +296,21 @@ func (a *app) load() error {
 		}
 		a.groups[name] = &g
 	}
-	return rows.Err()
+	if e = rows.Err(); e != nil || !migrateDevices {
+		return e
+	}
+	if e = rows.Close(); e != nil {
+		return e
+	}
+	// Older installations already pinned these members through signed policies.
+	// Import once, so future explicit disconnects or route choices stay in force.
+	for _, name := range slices.Sorted(maps.Keys(a.groups)) {
+		g := a.groups[name]
+		if g.Policy.Members[a.key].Role != "" && g.Policy.valid() {
+			a.remember(g)
+		}
+	}
+	return a.saveBook()
 }
 func (a *app) save(name string) error {
 	g := a.groups[name]

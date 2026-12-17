@@ -148,6 +148,8 @@ func testSSH(t *testing.T, dest string, remote ...device) (string, string) {
 				for ch := range channels {
 					if ch.ChannelType() == "session" && len(remote) == 1 {
 						sshBridgeFixture(ch, remote[0])
+						// Let OpenSSH drain the exit status before closing the transport.
+						_ = conn.Wait()
 						return
 					}
 					var f struct {

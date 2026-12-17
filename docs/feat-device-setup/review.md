@@ -1,0 +1,19 @@
+# Review of device setup
+
+Base f0532ccc1a58ae7bb4987c951ee0e832b8115d1e. Local HEAD 84aa9daf863516e95bf657beb739bd05c7524e44 plus the staged integration changes, including new device_help.go. Full product snapshot 7374be3cad1788779b1df99c608dcc79275785074f684b3c4b6ea9d3a15c2b2d (SHA-256 of git diff --cached --binary against base, excluding docs/feat-device-setup). Intent, spec and plan at accepted revision 1. Tickets T01–T04. See execution.md for receipts. The coordinator performed both local passes sequentially. Independence is limited. GitHub review and platform gates remain separate.
+
+## Intent and spec
+
+Local pass. O1/R1–R2 checked against terminal.go, wizard.go, dashboard.go, provision.go and connect.go. Observed real terminal setup, rerun and redirected help. TestSSHOwnerConnect checks a plan invalidated by an edit, actual transferred bytes, role and cleanup. TestUpgradeDeviceBook covers older state. O2/R3 checked against routing.go, invitations.go, forwarding.go and membership.go. TestSSHThreeDeviceFlow verifies owner decisions after offline edits. TestPrivateRelay checks the received file and absence of the private group and content object on the intermediary. O3/R4 checked against profiles.go, review_files.go, attention.go, maintenance.go and folder_tools_test.go including independent retention, exclusions, stale repair plans and actual conflict variants. O4/R5 checked bilingual setup, runbook, help, pins and a disposable installation. The probe checks a temporary round trip. Regular file replication is verified separately.
+
+One integration defect found and fixed before this snapshot (R1, high). A previously initialized user could see an empty device manager after upgrading. The one-time migration in state.go imports active signed memberships. A second load preserves explicit route choices.
+
+## Standards and correctness
+
+Local pass. Reviewed against AGENTS.md, CONTRIBUTING.md and SECURITY.md, focusing on path, membership, SSH and recovery boundaries. Management commands are fixed with JSON input. Device routes stay local. Optional frames use existing TLS identities, with nested TLS for a relay. Tests cover key mismatch, changed inputs, existing roots, denied access, revocation retaining bytes, deletion cancellation and owner recovery.
+
+Two issues fixed during integration (R2, high). An empty plan value could fall through to a legacy direct command. main.go now rejects it and TestManagedProbeAndPlans checks refusal. An existing package could acquire a second binary during setup. provision.go now detects the existing method and refuses mismatches in TestSSHOwnerConnect. No remaining local blockers identified in this snapshot. Native login screens, real service managers, desktop notification delivery and live tailnet behavior are outside loopback evidence. Review of the exact PR head and all platform checks is still required.
+
+## Integration recheck
+
+Same base and local HEAD, product snapshot a512e55ab9682c0374fda2239983a905fc6d32456d91500fb4d63d51ea64d249 using the same diff method. O1/R2 rechecked. Approval concurrent with polling could cause a transient busy response and interrupt setup (medium). The bounded retry in membership.go preserves the pinned identity and request ID and exits on rejection or cancellation. The disposable SSH fixture in connect_test.go and ssh_test.go now drains input and lets the client receive the exit status. Rechecked standards and correctness for this delta, including diagnostic output restricted to interactive and isolated SSH runs. Both local passes stand for this revised snapshot.
