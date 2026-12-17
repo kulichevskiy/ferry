@@ -256,11 +256,15 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 		}
 		return w.join(name, report.path, target)
 	}
+	profile, e := w.profile(report.path)
+	if e != nil {
+		return e
+	}
 	var added struct {
 		Files    int
 		Warnings []string
 	}
-	if err = w.wait("Indexing files…", func() error { return w.call(&added, "add", name, report.path) }); err != nil {
+	if err = w.wait("Indexing files…", func() error { return w.call(&added, "add", name, report.path, "--profile", profile) }); err != nil {
 		return err
 	}
 	w.ok(fmt.Sprintf("Group %s ready · %s indexed", name, counted(added.Files, "file")))

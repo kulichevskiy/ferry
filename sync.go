@@ -276,7 +276,7 @@ func history(a *app, g *group, p string) []revision {
 	file := g.Disk[p].File
 	rows := []revision{}
 	for _, r := range g.Revisions {
-		if (r.Path == p || file != "" && r.File == file) && a.has(r.Hash) && g.Seen[r.ID] >= a.cutoff() {
+		if (r.Path == p || file != "" && r.File == file) && a.has(r.Hash) && g.Seen[r.ID] >= a.since(g) {
 			rows = append(rows, r)
 		}
 	}

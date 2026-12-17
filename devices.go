@@ -179,9 +179,20 @@ func (a *app) plannedCommand(pos []string, opt options) (result, int, error) {
 	}
 	state := map[string]any{}
 	for name, g := range a.groups {
-		state[name] = []any{g.Policy, g.Requests, g.Disk, g.Pending, g.Proposals, g.Paused, g.Profile, g.Path, g.RootID, g.Routing, g.Offers}
+		state[name] = []any{g.Policy, g.Requests, g.Disk, g.Pending, g.Proposals, g.Paused, g.Profile, g.Path, g.RootID, g.Routing, g.Offers, g.Retention, g.LocalRules}
 	}
 	var loc location
+	var settings result
+	if action == "settings" && len(pos) == 2 {
+		preview := maps.Clone(flags)
+		preview["--dry-run"] = "true"
+		v, c, e := a.settings(pos[1], preview)
+		if e != nil {
+			return nil, c, e
+		}
+		settings = v
+	}
+
 	if action == "accept" {
 		if len(pos) != 2 {
 			return nil, 2, errors.New("accept ID --path PATH")
@@ -200,8 +211,11 @@ func (a *app) plannedCommand(pos []string, opt options) (result, int, error) {
 			return nil, 1, e
 		}
 	}
-	plan := hash(encode([]any{version, a.key, pos, flags, a.book, state, loc.Stamp}))
+	plan := hash(encode([]any{version, a.key, pos, flags, a.book, state, loc.Stamp, settings}))
 	out := result{"plan": plan, "command": pos, "options": flags, "device": a.cfg.Name}
+	if settings != nil {
+		out["preview"] = settings
+	}
 	if action == "accept" {
 		out["path"] = loc.Path
 		out["files"] = len(loc.Files)

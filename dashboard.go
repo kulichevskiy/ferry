@@ -52,6 +52,9 @@ func (w *wizard) dashboard() error {
 	if _, e := os.Stat(filepath.Join(w.home, "config.yaml")); errors.Is(e, os.ErrNotExist) {
 		return w.run()
 	}
+	if e := w.resumeConnect(); e != nil {
+		w.warn(e.Error())
+	}
 	for {
 		var state struct{ Folders map[string]folderView }
 		if e := w.call(&state, "status"); e != nil {
@@ -62,6 +65,12 @@ func (w *wizard) dashboard() error {
 		}
 		names := slices.Sorted(maps.Keys(state.Folders))
 		fmt.Fprintln(w.out, w.paint("1;36", "⚓ Ferry"))
+		var act struct{ Events []alert }
+		if w.call(&act, "events") == nil {
+			for _, event := range act.Events {
+				w.warn(fmt.Sprintf("%s · %d %s", event.Group, event.Count, event.Kind))
+			}
+		}
 		var owners []string
 		for _, n := range names {
 			g := state.Folders[n]
@@ -132,7 +141,7 @@ func (w *wizard) dashboard() error {
 		case 5:
 			e = w.connections()
 		case 6:
-			e = w.show("doctor")
+			e = w.doctorMenu()
 		default:
 			return nil
 		}
@@ -165,7 +174,7 @@ func (w *wizard) folderMenu(n string, g folderView) error {
 	if g.Paused {
 		pause = "resume"
 	}
-	i, e := w.choose("Folder actions", "Sync now", "Connect a device", "Test synchronization", "Conflicts", "Restore files", "Review deletions", strings.ToUpper(pause[:1])+pause[1:], "Connection preference", "Back")
+	i, e := w.choose("Folder actions", "Sync now", "Connect a device", "Test synchronization", "Conflicts", "Restore files", "Review deletions", strings.ToUpper(pause[:1])+pause[1:], "Connection preference", "Folder settings", "Back")
 	if e != nil {
 		return e
 	}
@@ -188,15 +197,13 @@ func (w *wizard) folderMenu(n string, g folderView) error {
 		}
 		return w.testDevice(n, peer)
 	case 3:
-		return w.show("conflicts", n)
+		return w.conflictMenu(n)
 	case 4:
-		p, e := w.ask("Relative path", "", false)
-		if e != nil {
-			return e
-		}
-		return w.show("history", n, p)
+		return w.restoreMenu(n)
 	case 5:
-		return w.show("deletions", n)
+		return w.deletionMenu(n)
+	case 8:
+		return w.folderSettings(n, g.Path)
 	case 6:
 		if g.Initial {
 			return errors.New("review unfinished setup before resuming")
@@ -282,7 +289,7 @@ func (w *wizard) pickDevice(n string) error {
 		if e != nil {
 			return e
 		}
-		if e = w.connectHost(n, addr); e != nil {
+		if e = w.connectWithResume(n, addr); e != nil {
 			return e
 		}
 		again, e := w.confirm("Connect another device to " + n + "?")

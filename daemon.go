@@ -146,6 +146,7 @@ func (a *app) serve(ctx context.Context, ln net.Listener, auto bool) error {
 		}
 	})
 	if auto {
+		wg.Go(func() { a.notifications(ctx) })
 		wg.Go(func() { a.watch(ctx) })
 	}
 	<-ctx.Done()

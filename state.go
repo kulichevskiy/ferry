@@ -75,12 +75,14 @@ type deletion struct {
 	Blocked bool
 }
 type group struct {
-	Offers   map[string]string
-	Mail     map[string]forwardedRequest
-	Removals map[string]forwardedRemoval
-	Routing  routePreference
-	Via      string
-	Actual   map[string]string
+	Retention  *int
+	LocalRules []string
+	Offers     map[string]string
+	Mail       map[string]forwardedRequest
+	Removals   map[string]forwardedRemoval
+	Routing    routePreference
+	Via        string
+	Actual     map[string]string
 
 	SSH                                          *sshRoute `json:",omitempty"`
 	Profile                                      string
@@ -104,8 +106,9 @@ type group struct {
 	Paused, Initial                              bool
 }
 type app struct {
-	rendezvous map[string]chan rendezvousPipe
-	altAddress string
+	errorsSince map[string]time.Time
+	rendezvous  map[string]chan rendezvousPipe
+	altAddress  string
 
 	book deviceBook
 

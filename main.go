@@ -32,7 +32,7 @@ func parse(args []string) ([]string, options, error) {
 			continue
 		}
 		switch s {
-		case "--session", "--yes", "--fix", "--auto-start", "--relay", "--linger", "--local", "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
+		case "--keep-both", "--session", "--yes", "--fix", "--auto-start", "--relay", "--linger", "--local", "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
 			opts[s] = "true"
 		case "--input-json", "--group", "--path", "--via", "--key", "--base", "--trust", "--method", "--mode", "--target", "--days", "--rules", "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
 			i++
@@ -171,6 +171,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if e != nil {
 		return response(nil, 1, e)
 	}
+	if pos[0] == "doctor" && opt["--fix"] != "" {
+		return repairCLI(home, opt)
+	}
 	if pos[0] == "start-user-service" {
 		if opt["--dry-run"] != "" || loopback() {
 			return response(nil, 2, denied)
@@ -270,6 +273,8 @@ func (a *app) command(pos []string, opt options) ([]byte, int) {
 func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 	action := pos[0]
 	switch action {
+	case "events":
+		return a.events(pos[1:])
 	case "invitations":
 		return a.pendingOffers(), 0, nil
 	case "invite":
@@ -344,16 +349,10 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 			return nil, 1, e
 		}
 		g = newGroup(p)
-		rules, e := readRules(g)
-		if e != nil {
-			return nil, 1, e
-		}
 		g.Profile = opt["--profile"]
-		if g.Profile != "" && g.Profile != "obsidian-agent" {
-			return nil, 2, errors.New("unknown profile")
-		}
-		if g.Profile == "obsidian-agent" {
-			rules = append(rules, ".obsidian/")
+		rules, e := g.sharedRules()
+		if e != nil {
+			return nil, 2, e
 		}
 		g.Policy.Rules = rules
 		_, key, e := ed25519.GenerateKey(rand.Reader)
@@ -395,6 +394,10 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 		g.Paused = action == "pause"
 		a.notify()
 		return result{"paused": g.Paused}, 0, a.save(name)
+	case "settings":
+		return a.settings(name, opt)
+	case "preview":
+		return a.filePreview(g, arg, opt)
 	case "history":
 		return result{"versions": history(a, g, arg)}, 0, nil
 	case "restore":
@@ -417,6 +420,9 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 		}
 		for _, c := range g.conflicts() {
 			if c.ID == arg {
+				if opt["--keep-both"] != "" {
+					return a.keepBoth(name, c)
+				}
 				use := filepath.ToSlash(opt["--use-file"])
 				if !slices.Contains(c.Paths, use) {
 					return nil, 2, errors.New("select a conflict path")
@@ -455,12 +461,9 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 		if a.key != g.Policy.Owner {
 			return nil, 6, denied
 		}
-		rules, e := readRules(g)
+		rules, e := g.sharedRules()
 		if e != nil {
-			return nil, 1, e
-		}
-		if g.Profile == "obsidian-agent" {
-			rules = append(rules, ".obsidian/")
+			return nil, 2, e
 		}
 		g.Policy.Rules = rules
 		a.sign(&g.Policy)

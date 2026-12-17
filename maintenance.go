@@ -17,11 +17,12 @@ func (a *app) collect() error {
 	keep := map[string]bool{}
 	cutoff := a.cutoff()
 	for name, g := range a.groups {
+		retention := a.since(g)
 		for h := range liveHashes(g.Revisions) {
 			keep[h] = true
 		}
 		for _, r := range g.Revisions {
-			if g.Seen[r.ID] >= cutoff {
+			if g.Seen[r.ID] >= retention {
 				keep[r.Hash] = true
 			}
 		}
@@ -45,7 +46,7 @@ func (a *app) collect() error {
 		}
 		backups := g.Backups[:0]
 		for _, r := range g.Backups {
-			if r.Time >= cutoff {
+			if r.Time >= retention {
 				keep[r.Hash] = true
 				backups = append(backups, r)
 			}
@@ -93,7 +94,7 @@ func (a *app) extract(g *group, path, id, dest string) error {
 	}
 	var h string
 	for _, b := range g.Backups {
-		if b.Path == path && b.Hash == id && b.Time >= a.cutoff() {
+		if b.Path == path && b.Hash == id && b.Time >= a.since(g) {
 			h = b.Hash
 		}
 	}

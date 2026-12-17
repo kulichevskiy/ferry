@@ -9,3 +9,7 @@ macOS arm64 Go 1.26.5. Input 08035a589675f3703b06441dcd2cbe06cc702d424e648f48ca4
 ## T02
 
 T01 integrated in 8127d6b. macOS arm64 Go 1.26.5, input bd2016de1a0b736415520f8c6813f571bd10b4117b0ee155815e922e043c88c5, same Basic commands and digest as T01 passed including race. The original relay assertion also matched the OS temporary path. Replaced with exact group-key and object-store checks. TestPrivateRelay, TestGatewayQueue and TestTrustAndRevoke passed on isolated loopback. Keep Tailscale and credential-bearing systems out of live tests. Claim T03.
+
+## T03
+
+T02 integrated in a5dee39. macOS arm64 Go 1.26.5, input 70430c78aecb177cfb18272cb0f985a7a6e343fdb466ecb98f11de6e988d2417. Same Basic gates and race suite passed. Tests cover profiles and preservation of excluded copies, independent retention, previews and keep-both across sync, notification thresholds and stale repair plans. Native OS notifications suppressed under loopback. Claim T04.

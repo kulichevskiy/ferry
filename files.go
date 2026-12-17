@@ -58,13 +58,16 @@ func (a *app) rule(name, p string) string {
 	if fold(p) == ".ferryignore" || strings.HasPrefix(fold(path.Base(p)), ".ferry-tmp-") {
 		return "reserved"
 	}
-	if r := match(defaults, p); r != "" && match(a.cfg.Allow[name], p) == "" {
+	if r := builtIn(a.groups[name].Policy.Rules, p); r != "" && match(a.cfg.Allow[name], p) == "" {
 		return r
 	}
 	if r := match(a.groups[name].Policy.Rules, p); r != "" {
 		return r
 	}
-	return match(a.cfg.Ignore[name], p)
+	if r := match(a.cfg.Ignore[name], p); r != "" {
+		return r
+	}
+	return match(a.groups[name].LocalRules, p)
 }
 
 var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])([.]|$)`)
