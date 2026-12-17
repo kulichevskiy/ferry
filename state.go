@@ -20,6 +20,7 @@ import (
 	"github.com/gofrs/flock"
 	"gopkg.in/yaml.v3"
 	_ "modernc.org/sqlite"
+	"tailscale.com/client/local"
 )
 
 const read = "read-only"
@@ -82,6 +83,7 @@ type group struct {
 	Path, RootID, OwnerAddress, OwnerKey, JoinID string
 	Policy                                       policy
 	Requests                                     map[string]request
+	Rejected                                     map[string]string `json:",omitempty"`
 	Revisions                                    map[string]revision
 	Disk                                         map[string]entry
 	Applying                                     map[string]entry
@@ -94,6 +96,11 @@ type group struct {
 	Paused, Initial                              bool
 }
 type app struct {
+	// Reuse the LocalAPI connection pool for status polling and inbound checks.
+	tailscale local.Client
+	// Only the interactive joiner holding the exclusive device lock sets these.
+	reviewing               string
+	progress                func(direction string, done, total int)
 	listenError, watchError string
 	cache                   map[string]cachedFile
 	active                  map[link]string
@@ -269,7 +276,15 @@ func (a *app) load() error {
 	return rows.Err()
 }
 func (a *app) save(name string) error {
-	_, e := a.db.Exec("INSERT OR REPLACE INTO folders(name,state) VALUES (?,?)", name, encode(a.groups[name]))
+	g := a.groups[name]
+	// A crash or Ctrl+C before integration must leave a paused join, including
+	// for old daemons that normally accept an empty first sync automatically.
+	if name != "" && name == a.reviewing && g.Initial {
+		pending := *g
+		pending.Paused = true
+		g = &pending
+	}
+	_, e := a.db.Exec("INSERT OR REPLACE INTO folders(name,state) VALUES (?,?)", name, encode(g))
 	return e
 }
 func (a *app) notify() {

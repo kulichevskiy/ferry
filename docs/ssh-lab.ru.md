@@ -1,6 +1,6 @@
 # Проверка Ferry по SSH на ноутбуке, Mac mini и VPS
 
-За один сеанс вы установите [Ferry v0.1.2](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.2) без Go, подключите два Mac к Linux VPS и проверите ручной и автоматический обмен. Используйте только тестовые файлы. **На VPS будет полная читаемая копия папки и ключ владельца группы.**
+За один сеанс вы установите [Ferry v0.2.0](https://github.com/kulichevskiy/ferry/releases/tag/v0.2.0) без Go, подключите два Mac к Linux VPS и проверите ручной и автоматический обмен. Используйте только тестовые файлы. **На VPS будет полная читаемая копия папки и ключ владельца группы.**
 
 | Где | Имя в Ferry | Что делает |
 | --- | --- | --- |
@@ -31,8 +31,8 @@ FERRY_LAB=$(mktemp -d "$HOME/.ferry-lab.XXXXXXXX")
   set -eu
   cd "${FERRY_LAB:?}"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.1.2/install.sh -o install.sh
-  hash=49b776cf48b506d6b4befcbcad13ffd5a0acf38b623325be19b972f9aeeea8db
+    https://github.com/kulichevskiy/ferry/releases/download/v0.2.0/install.sh -o install.sh
+  hash=e14c4d1ee1aa252e53af81261fe75c4a60aaf57c9cbcb1bf7c5a7a07cf49642d
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -54,7 +54,7 @@ printf 'Test directory: %s\n' "$FERRY_LAB"
 "$F" version --json
 ```
 
-На всех трёх машинах ожидаются `v0.1.2` и `ferry/1`.
+На всех трёх машинах ожидаются `v0.2.0` и `ferry/1`.
 
 ## 3. Создайте группу на VPS
 
