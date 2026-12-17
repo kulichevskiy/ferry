@@ -25,3 +25,7 @@ From 75253be93539aaf884de7cbc111938c67a8383e1. Product snapshot f8566e9807e96e43
 ## Review round 2 delta
 
 From 14dfecf7068a49162e35cd902719de7f806e5a4d. Product snapshot 487e0c034274a2d70503c9d3427e2294d0739128f30b568e26947a8bd63ce422 against the same merge base, excluding task records. R3 and the standards pass on the new loopback test. The suspected authorization error did not reproduce. network.go link.recv returns a non-nil ordinary error for the offline frame before the ready-kind check. routing.go openRoute then advances. The test verifies both the selected second relay and an explicit denial from the first using real TLS connections. No production changes in this round.
+
+## Review round 3 delta
+
+From e386cf473826d08b157852c6d830189aa4ea6f08. Product snapshot bc616b290bf1fd503b36a123df50e539c4524e807c3fee55ea052cba9bf7e4e2 against the same merge base, excluding task records. R2 checked for failure, success and repeat provisioning in provision.go. Previously a failed SSH request could interrupt an existing connection by leaving a new active identity. The private key now stays in a private staging directory until the remote command succeeds. Local activation uses exclusive links, private key last. Reviewed staged cleanup, cancellation, permissions and isolated fixtures against project standards. Local passes complete, remote gates outstanding.

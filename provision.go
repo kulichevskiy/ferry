@@ -148,9 +148,25 @@ func sshRun(ctx context.Context, c config, host, script string, input []byte, in
 func identityFile(home, host string) string {
 	return filepath.Join(home, "ssh-"+hash([]byte(host))[:32])
 }
+
+const authorizeForwardKey = `set -eu
+umask 077
+mkdir -p "$HOME/.ssh"
+cd "$HOME/.ssh"
+test ! -L authorized_keys
+IFS= read -r entry
+grep -qxF "$entry" authorized_keys 2>/dev/null || printf '\n%s\n' "$entry" >> authorized_keys`
+
 func setupForwardKey(ctx context.Context, home string, c config, host string, interactive, remove bool) error {
-	path := identityFile(home, host)
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) && !remove {
+	active := identityFile(home, host)
+	path := active
+	if _, err := os.Lstat(active); errors.Is(err, os.ErrNotExist) && !remove {
+		dir, e := os.MkdirTemp(home, ".forward-key-")
+		if e != nil {
+			return e
+		}
+		defer os.RemoveAll(dir)
+		path = filepath.Join(dir, "identity")
 		if e := exec.CommandContext(ctx, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "ferry-sync", "-f", path).Run(); e != nil {
 			return e
 		}
@@ -164,13 +180,7 @@ func setupForwardKey(ctx context.Context, home string, c config, host string, in
 		return errors.New("invalid forwarding key")
 	}
 	line := `restrict,command="PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin; exec ferry pipe" ssh-ed25519 ` + fields[1] + " ferry-sync"
-	script := `set -eu
-umask 077
-mkdir -p "$HOME/.ssh"
-cd "$HOME/.ssh"
-test ! -L authorized_keys
-IFS= read -r entry
-grep -qxF "$entry" authorized_keys 2>/dev/null || printf '\n%s\n' "$entry" >> authorized_keys`
+	script := authorizeForwardKey
 	if remove {
 		script = `set -eu
 cd "$HOME/.ssh"
@@ -182,7 +192,20 @@ awk -v line="$entry" '$0 != line' authorized_keys > "$tmp"
 mv "$tmp" authorized_keys`
 	}
 	_, e = sshRun(ctx, c, host, script, []byte(line+"\n"), interactive)
-	if e == nil && remove {
+	if e != nil {
+		return e
+	}
+	if path != active {
+		// dialSSH selects the private key by its presence. Activate it last,
+		// without replacing a key installed by another setup session.
+		if e = os.Link(path+".pub", active+".pub"); e != nil {
+			return e
+		}
+		if e = os.Link(path, active); e != nil {
+			return errors.Join(e, os.Remove(active+".pub"))
+		}
+	}
+	if remove {
 		e = os.Remove(path)
 		if e == nil {
 			e = os.Remove(path + ".pub")

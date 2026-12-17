@@ -27,3 +27,7 @@ Observed bare executable in a pseudo-terminal with a new private state, empty ro
 ## PR 5, review round 2
 
 Head 14dfecf7068a49162e35cd902719de7f806e5a4d. Previous findings resolved and all CI jobs passed. Codex raised a new P2 on fallback after an offline relay. Returned the PR to draft. TestTwoRelaysOfflineAndDenied exercises two live loopback relays. The original implementation already tries the next route on an offline response and stops for an actual denial. Retained the implementation and added the regression test. Five Linux race repetitions passed, then full Linux vet and race and all macOS Basic checks passed, input 9e58e4c699904a27e344df79207e20b0e010f6f8271499ceba0d5a792c05a70f. Request fresh CI and review for the test commit.
+
+## PR 5, review round 3
+
+Head e386cf473826d08b157852c6d830189aa4ea6f08. Relay discussion resolved. Linux and Windows passed, macOS was still queued at the time of the next fix. Codex found failed authorization could leave an active forwarding identity. Returned to draft and reproduced the P2 with TestSSHForwardKeyActivation against a disposable SSH server and an isolated home. The fixed test verifies refusal, cleanup, successful activation and cancellation without replacing an active identity. All Basic checks on macOS and Linux vet and race passed on input 5fc9869dbfe0d4c4735c809d232d7a691ae2aca0906adde276bd82009180e122. Require new CI and review on the fix commit.

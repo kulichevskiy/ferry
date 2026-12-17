@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -21,13 +23,26 @@ func sshBridgeFixture(ch ssh.NewChannel, d device) {
 	defer c.Close()
 	for r := range requests {
 		var cmd struct{ Value string }
-		if r.Type != "exec" || ssh.Unmarshal(r.Payload, &cmd) != nil || (cmd.Value != remotePath+"exec ferry bridge" && cmd.Value != inspectHost) {
+		if r.Type != "exec" || ssh.Unmarshal(r.Payload, &cmd) != nil || (cmd.Value != remotePath+"exec ferry bridge" && cmd.Value != inspectHost && cmd.Value != authorizeForwardKey) {
 			r.Reply(false, nil)
 			continue
 		}
 		r.Reply(true, nil)
 		b, e := io.ReadAll(c)
 		if e != nil {
+			return
+		}
+		if cmd.Value == authorizeForwardKey {
+			// Only the fixed, local script can run, with an isolated home.
+			run := exec.Command("/bin/sh", "-c", authorizeForwardKey)
+			run.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + d.root}
+			run.Stdin = strings.NewReader(string(b))
+			var status uint32
+			if run.Run() != nil {
+				status = 1
+			}
+			c.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
+			c.CloseWrite()
 			return
 		}
 		if cmd.Value == inspectHost {
@@ -279,4 +294,53 @@ func TestTrustPlansBindDirectory(t *testing.T) {
 		t.Fatal("missing directory identity")
 	}
 	d.cmd(0, append(args, "--apply-plan", fresh["plan"].(string))...)
+}
+
+func TestSSHForwardKeyActivation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell for authorized_keys")
+	}
+	t.Setenv("FERRY_NETWORK", "loopback")
+	d := sshDevice(t, "storage", "")
+	sshConfig, _ := testSSH(t, d.serve(), d)
+	c := config{Port: 7417, SSHConfig: sshConfig}
+	local := t.TempDir()
+	path := identityFile(local, "ferry-test")
+	authorize := func() error { return setupForwardKey(t.Context(), local, c, "ferry-test", false, false) }
+	remote := filepath.Join(d.root, ".ssh", "authorized_keys")
+	if e := os.MkdirAll(filepath.Dir(remote), 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Symlink("do-not-touch", remote); e != nil {
+		t.Fatal(e)
+	}
+	if e := authorize(); e == nil {
+		t.Fatal("server accepted symlink")
+	}
+	if files, e := os.ReadDir(local); e != nil || len(files) != 0 {
+		t.Fatal("failed authorization left a local identity or staging files")
+	}
+	if e := os.Remove(remote); e != nil {
+		t.Fatal(e)
+	}
+	if e := authorize(); e != nil {
+		t.Fatal(e)
+	}
+	key, e := os.ReadFile(path)
+	if e != nil || len(key) == 0 {
+		t.Fatal("missing active key")
+	}
+	pub, e := os.ReadFile(path + ".pub")
+	line, err := os.ReadFile(remote)
+	if e != nil || err != nil || !strings.Contains(string(line), strings.TrimSpace(string(pub))) {
+		t.Fatal("wrong public identity installed")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if setupForwardKey(ctx, local, c, "ferry-test", false, false) == nil {
+		t.Fatal("canceled operation succeeded")
+	}
+	if after, e := os.ReadFile(path); e != nil || string(after) != string(key) {
+		t.Fatal("replaced a working key")
+	}
 }
