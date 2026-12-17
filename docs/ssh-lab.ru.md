@@ -1,6 +1,6 @@
 # Проверка Ferry по SSH на ноутбуке, Mac mini и VPS
 
-За один сеанс вы установите [Ferry v0.1.1](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1) без Go, подключите два Mac к Linux VPS и проверите ручной и автоматический обмен. Используйте только тестовые файлы. **На VPS будет полная читаемая копия папки и ключ владельца группы.**
+За один сеанс вы установите [Ferry v0.1.2](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.2) без Go, подключите два Mac к Linux VPS и проверите ручной и автоматический обмен. Используйте только тестовые файлы. **На VPS будет полная читаемая копия папки и ключ владельца группы.**
 
 | Где | Имя в Ferry | Что делает |
 | --- | --- | --- |
@@ -8,7 +8,7 @@
 | Ноутбук | `laptop` | Отправляет заметку и PNG через VPS |
 | Intel Mac mini | `mini` | Получает файлы и отправляет ответ через VPS |
 
-Откройте три терминала с Bash или Zsh, по одному на каждой машине. Оставьте их открытыми до конца проверки. Выполняйте блоки по порядку. При ошибке остановитесь на этом шаге. Для теста используются отдельные бинарники, каталоги `FERRY_HOME` и папки с файлами. Рабочий Ferry можно оставить запущенным. Автозапуск здесь не нужен.
+Откройте три терминала с Bash или Zsh, по одному на каждой машине. Оставьте их открытыми до конца проверки. Выполняйте блоки по порядку. При ошибке остановитесь на этом шаге. Для постоянной установки через [Homebrew или APT](guide.ru.md#install) есть отдельная инструкция. Для этого теста используются отдельные бинарники, каталоги `FERRY_HOME` и папки с файлами. Рабочий Ferry можно оставить запущенным. Автозапуск здесь не нужен.
 
 ## 1. Проверьте SSH с каждого Mac
 
@@ -31,8 +31,8 @@ FERRY_LAB=$(mktemp -d "$HOME/.ferry-lab.XXXXXXXX")
   set -eu
   cd "${FERRY_LAB:?}"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.1.1/install.sh -o install.sh
-  hash=51d4925d8d406dc04180cc2aec812beb80a75fbed5b729dad6caa3d1e1b57339
+    https://github.com/kulichevskiy/ferry/releases/download/v0.1.2/install.sh -o install.sh
+  hash=49b776cf48b506d6b4befcbcad13ffd5a0acf38b623325be19b972f9aeeea8db
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -54,7 +54,7 @@ printf 'Test directory: %s\n' "$FERRY_LAB"
 "$F" version --json
 ```
 
-На всех трёх машинах ожидаются `v0.1.1` и `ferry/1`.
+На всех трёх машинах ожидаются `v0.1.2` и `ferry/1`.
 
 ## 3. Создайте группу на VPS
 

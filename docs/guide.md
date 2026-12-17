@@ -7,9 +7,35 @@
 <a id="install"></a>
 ## Install
 
-Install [Ferry v0.1.1](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1) on each computer as the user who will run it. The prebuilt binaries need no Go, Git or GitHub account. Leave space for the files, history and local object store. If Ferry is already installed, check `ferry version --json` and see [updates](#update) before replacing it.
+Install Ferry on each computer. The packages use the signed [release binaries](https://github.com/kulichevskiy/ferry/releases/latest). No Go or GitHub login is needed. Leave space for the files, history and local object store. If Ferry is installed, check `type -a ferry` and [update the existing copy](#update). Avoid mixing a manual installation and a package on the same host.
 
-### macOS and Linux
+### Homebrew on macOS
+
+Use [the Ferry tap](https://github.com/kulichevskiy/homebrew-tap) on Apple Silicon or Intel. Homebrew also supports these packages on Linux x86-64 and ARM64.
+
+```sh
+brew install kulichevskiy/tap/ferry
+ferry version --json
+```
+
+<a id="apt"></a>
+### APT on Debian and Ubuntu
+
+For Debian 12+ or Ubuntu 22.04+ on amd64 or arm64, use `curl`, HTTPS certificates and an account allowed to use `sudo`. This adds a system-wide [source file](https://kulichevskiy.github.io/ferry/ferry.sources) with an embedded signing key specific to this repository. Run it once per computer. If the file exists, check it before replacing it.
+
+```sh
+sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/sources.list.d/ferry.sources && sudo apt update && sudo apt install ferry
+```
+
+Check `apt-cache policy ferry` for `https://kulichevskiy.github.io/ferry` and run `ferry version --json`. The APT key fingerprint is `ABEB785281474B2CD0BAA40178D9E67D1F74369E`. Users who verify it separately can inspect the key block in the source file with `gpg --show-keys --fingerprint` before granting system access. Stop if APT reports a signature error.
+
+### Start syncing
+
+Run Ferry as the user who owns the files. Packages only install the CLI. Check for protocol `ferry/1` and matching versions. Continue with [SSH](#ssh) or [Tailscale](#connect). See `ferry help` for commands. Packages can lag a new release. For a pinned version, use the direct downloads below.
+
+<a id="direct"></a>
+### Direct download for macOS and Linux
+
 
 Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. You need `curl`, `unzip`, `ssh-keygen -Y verify` and either `shasum` or `sha256sum`. The block checks the installer against the SHA-256 below before running it. The installer verifies the OpenSSH signature on `SHA256SUMS` and checks the archive for your platform.
 
@@ -20,8 +46,8 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
   trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
   cd "$work"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.1.1/install.sh -o install.sh
-  hash=51d4925d8d406dc04180cc2aec812beb80a75fbed5b729dad6caa3d1e1b57339
+    https://github.com/kulichevskiy/ferry/releases/download/v0.1.2/install.sh -o install.sh
+  hash=49b776cf48b506d6b4befcbcad13ffd5a0acf38b623325be19b972f9aeeea8db
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -31,7 +57,7 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
 )
 ```
 
-Continue only after a successful install. Expect `v0.1.1` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
+Continue only after a successful install. Expect `v0.1.2` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -42,15 +68,15 @@ ferry help start
 
 ### Windows x64 · PowerShell
 
-Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.1.1/ferry-v0.1.1-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
+Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.1.2/ferry-v0.1.2-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.2). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $zip = "ferry-v0.1.1-windows-amd64.zip"
-  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.1.1 release page").Trim()
+  $zip = "ferry-v0.1.2-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.1.2 release page").Trim()
   if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
-  $bin = Join-Path $HOME "Ferry-v0.1.1"
+  $bin = Join-Path $HOME "Ferry-v0.1.2"
   if (Test-Path $bin) { throw "Choose a new directory" }
   Expand-Archive -LiteralPath $zip -DestinationPath $bin
   $env:Path = "$bin;$env:Path"
@@ -476,11 +502,18 @@ The new policy initially includes only the replacement and the selected survivor
 <a id="update"></a>
 ## Updates and offline installation
 
-Back up the roots and private state with Ferry stopped. Record the current revision and binary path. Stop the service or foreground process, install the chosen build at the same path using the [installation commands](#install), then start the service or `run` again. Check `ferry version --json`, `ferry doctor` and a strict sync. Coordinate upgrades across devices. The on-disk format and protocol may change during development.
+Stop the running process or service before upgrading and back up the roots and private state. If a service for a Homebrew installation references a versioned `Cellar` path, run `ferry service uninstall` first and `ferry service install` after upgrading under the same `FERRY_HOME`. This preserves the files and keys.
+
+- Homebrew uses `brew update && brew upgrade kulichevskiy/tap/ferry`.
+- APT uses `sudo apt update && sudo apt install --only-upgrade ferry`.
+
+Restart `ferry run` or `ferry service start`. Check `ferry version --json`, `ferry doctor` and a strict exchange. Coordinate upgrades across devices. To remove the package after removing the service, use `brew uninstall kulichevskiy/tap/ferry` or `sudo apt remove ferry`. To disconnect the APT repository, remove only Ferry's `/etc/apt/sources.list.d/ferry.sources` file and run `sudo apt update`.
+
+### Updating a manual installation
 
 On macOS and Linux, add `--replace` to the `sh install.sh` line in the verified installation block for an upgrade. For a custom location also pass `--bin DIR`. On Windows extract into a fresh directory and check which executable runs.
 
-For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
+For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.2) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
 
 ### Custom builds
 

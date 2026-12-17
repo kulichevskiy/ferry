@@ -12,8 +12,9 @@ Ferry синхронизирует папки между компьютерам�
 Сначала уточни у меня, какие компьютеры подключить, какую папку
 синхронизировать на каждом и какой компьютер будет владельцем группы.
 
-Поставь готовые сборки одной версии Ferry на все машины без Go.
-Сверь контрольные суммы и настрой синхронизацию по этой инструкции.
+Установи Ferry через Homebrew на Mac, через APT на Debian и Ubuntu.
+Для других систем возьми проверенную сборку из релиза. Сверь версии
+и настрой синхронизацию по этой инструкции.
 https://github.com/kulichevskiy/ferry/blob/main/docs/agent-setup.md
 
 Разреши правки на всех машинах. Если везде есть Tailscale,
@@ -28,11 +29,21 @@ https://github.com/kulichevskiy/ferry/blob/main/docs/agent-setup.md
 команду для проверки синхронизации.
 ```
 
-## В терминале
+## Установка без Go
 
-1. [Установите готовый бинарник](docs/guide.ru.md#install) из [релиза](https://github.com/kulichevskiy/ferry/releases/latest) на каждую машину. Go не нужен.
-2. Для Tailscale следуйте `ferry help start`, для SSH — `ferry help ssh`.
-3. [Проверьте обмен в обе стороны](docs/guide.ru.md#verify). Для [двух Mac и VPS](docs/ssh-lab.ru.md) есть отдельный сценарий. Все команды покажет `ferry help`.
+**Homebrew** на Mac
+
+```sh
+brew install kulichevskiy/tap/ferry
+```
+
+**Debian 12+ и Ubuntu 22.04+** с `curl`. Первая команда добавляет [подписанный источник APT](docs/guide.ru.md#apt).
+
+```sh
+sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/sources.list.d/ferry.sources && sudo apt update && sudo apt install ferry
+```
+
+Повторите на каждой машине. Начните с `ferry help start` или `ferry help ssh`. [Два Mac и VPS](docs/ssh-lab.ru.md) · [Windows и другие способы установки](docs/guide.ru.md#install)
 
 Ferry пока в разработке. Если удалить файл на одной машине, он исчезнет и на другой. Начните с пустых папок и храните резервную копию заметок отдельно.
 

@@ -58,7 +58,8 @@ def build(version, key):
                 archive.writestr('THIRD_PARTY.txt', notices(env))
         with ZipFile(out / (prefix + 'source.zip'), 'w', ZIP_DEFLATED) as archive:
             for pattern in (*PUBLIC_DOCS, '*.go', 'go.mod', 'go.sum',
-                            'scripts/package.py', 'scripts/install.py', 'scripts/install.sh'):
+                            'scripts/package.py', 'scripts/install.py', 'scripts/install.sh',
+                            'scripts/apt/*.sh', 'scripts/apt/allowed_signers'):
                 for file in sorted(ROOT.glob(pattern)):
                     archive.write(file, file.relative_to(ROOT))
         checks = out / 'SHA256SUMS'

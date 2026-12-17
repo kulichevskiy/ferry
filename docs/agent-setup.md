@@ -29,14 +29,12 @@ Record the following in a private task context. Use the operator's values in pla
 
 ## 2. Install only where needed
 
-**Use the same prebuilt [Ferry v0.1.1](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1) on each new device.** No Go, Git, Python or GitHub login is needed. Reuse an existing compatible installation. Check the actual binary used by the service as well as the shell. Coordinate any [upgrade](guide.md#update) with the operator. Do not silently replace an executable, edit a shell profile or switch to a source build.
+Use the same stable prebuilt version on each device. Reuse an existing compatible installation and [coordinate upgrades](guide.md#update). Check both the binary in PATH and the service executable. Keep one installation method per host. Never set `FERRY_NETWORK=loopback` in a real deployment.
 
-Follow the [installation commands](guide.md#install) as the target user. For disconnected hosts use the [offline procedure](guide.md#update).
-
-- **macOS and Linux (x86-64 or ARM64)** need `curl`, `unzip`, `ssh-keygen -Y verify` and `sha256sum` or `shasum`. Check `install.sh` against the pinned SHA-256 in the guide **before** running it. The installer verifies the signature on `SHA256SUMS` and the digest of the platform ZIP. Use `--bin DIR` for a custom location. Use a permanent path for a service.
-- **Windows x64** uses the PowerShell block in the [v0.1.1 release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1). Use the pinned Windows ZIP SHA-256 there for unattended verification before extraction.
-
-Stop on an unsupported platform, a failed download or a verification error. Confirm the executable path with `command -v ferry` or `Get-Command ferry`. Run `ferry version --json` on every device. A fresh install should report `{"protocol":"ferry/1","version":"v0.1.1"}`. Never set `FERRY_NETWORK=loopback` on a real deployment.
+1. Prefer Homebrew on macOS with `brew install kulichevskiy/tap/ferry`. The formula downloads the architecture-specific ZIP and checks its SHA-256. Use `brew update` to refresh the tap.
+2. On Debian 12+ and Ubuntu 22.04+ (amd64 or arm64), use [APT](guide.md#apt) when authorized to add a system repository. Inspect the source file first. It must reference only `https://kulichevskiy.github.io/ferry`, suite `stable` and component `main` with the scoped signing key `ABEB785281474B2CD0BAA40178D9E67D1F74369E`. Stop on mismatches, unexpected sources or signature errors. Verify `apt-cache policy ferry`. Use `sudo` only for package management. If a system install is outside scope, use the user-local fallback.
+3. For an exact release, older Linux or systems without a package manager, follow [direct installation](guide.md#direct). Verify the installer digest before running it. On Windows x64 check the ZIP against the corresponding release notes before extraction. Disconnected hosts can use [offline setup](guide.md#update).
+4. Confirm `command -v ferry` or `Get-Command ferry`, then `ferry version --json`. Expect `ferry/1` and matching versions. A new release may reach the two package managers at different times. Wait for alignment or choose the same verified release on fresh hosts. Never silently replace a running installation.
 
 ## 3. Enroll and verify identities
 

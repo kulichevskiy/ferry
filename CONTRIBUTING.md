@@ -51,6 +51,17 @@ Keep changes focused. Add a regression test for behavior changes. For sync chang
 
 ## Packaging
 
+### Package repositories
+
+Publish a stable `vX.Y.Z` release using GitHub or the authenticated GitHub CLI. Include all platform ZIPs, `SHA256SUMS` and `SHA256SUMS.sig` signed for principal `ferry` and namespace `ferry-release`. Both publishers check the manifest against their pinned public key before using the checksums. Rotate these pins deliberately before changing signers. Keep the release private key outside Actions.
+
+- [Homebrew](https://github.com/kulichevskiy/homebrew-tap/actions/workflows/update.yml) checks the latest stable release every 15 minutes using a scheduled workflow in the tap. GitHub may delay scheduled jobs. Use **Run workflow** on `main` to refresh immediately. Check the version and hashes in `Formula/ferry.rb`.
+- [APT](https://github.com/kulichevskiy/ferry/actions/workflows/apt.yml) runs on publication. Use **Run workflow** on `main` to retry or bootstrap. When a release is created by another workflow with `GITHUB_TOKEN`, explicitly dispatch the publisher because GitHub suppresses chained release events. It reads the current stable release even on retries. Check [the deployed version](https://kulichevskiy.github.io/ferry/version.txt) and test `apt update` and `apt-cache policy ferry` on a disposable machine.
+
+The GitHub Pages source is Actions. The `ferry-packages` environment allows only `main` and version tags. Its `APT_SIGNING_KEY` is a dedicated ASCII-armored OpenPGP signing key. Changing this key requires migrating existing APT trust. The Linux CI step runs `bash scripts/apt/test.sh` with disposable keys, an isolated APT cache and a local repository. It requires `apt-utils`, GnuPG, OpenSSH, Python 3 and gzip.
+
+### Release archives
+
 The public installer in `scripts/install.sh` pins the official release version and signing key. Keep it in sync with both guides and the [SSH walkthrough](docs/ssh-lab.ru.md). For an official release, include its exact bytes as `install.sh` in the signed checksums. Put the Windows ZIP digest in the release notes because the ZIP itself contains the guides.
 
 Use a clean checkout containing only reviewed source files. The helper requires Python 3.8+, Go, and OpenSSH with `ssh-keygen -Y`. It creates local ZIPs for five targets, third-party notices, a source ZIP, `SHA256SUMS` and an OpenSSH signature. It never uploads artifacts. Use a fresh version name on each run.
