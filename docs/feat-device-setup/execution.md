@@ -31,3 +31,7 @@ Head 14dfecf7068a49162e35cd902719de7f806e5a4d. Previous findings resolved and al
 ## PR 5, review round 3
 
 Head e386cf473826d08b157852c6d830189aa4ea6f08. Relay discussion resolved. Linux and Windows passed, macOS was still queued at the time of the next fix. Codex found failed authorization could leave an active forwarding identity. Returned to draft and reproduced the P2 with TestSSHForwardKeyActivation against a disposable SSH server and an isolated home. The fixed test verifies refusal, cleanup, successful activation and cancellation without replacing an active identity. All Basic checks on macOS and Linux vet and race passed on input 5fc9869dbfe0d4c4735c809d232d7a691ae2aca0906adde276bd82009180e122. Require new CI and review on the fix commit.
+
+## PR 5, review round 4
+
+Head 79bd6767ea8eaaa06e7267873ce54765ddc38dee. Key activation discussion resolved. Ubuntu and Windows passed, macOS still queued at rework. Codex found a stale bootstrap address overriding a current signed address during upgrade. Returned to draft. TestMigratedOwnerRouteUsesSignedAddress failed against the former route and passed after the fix, including actual transferred bytes and preservation of an explicit override. Local macOS Basic and Linux arm64 vet and race passed, input 89e48f25a4ea68dfa45440e827cb27497a2459e708fdfdf050cc6d9993751396. Require fresh CI and review.

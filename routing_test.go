@@ -159,3 +159,42 @@ func TestTwoRelaysOfflineAndDenied(t *testing.T) {
 		t.Fatalf("expected denial on first relay, got %v", err)
 	}
 }
+
+func TestMigratedOwnerRouteUsesSignedAddress(t *testing.T) {
+	owner, client := pair(t, "--read-write")
+	key := idOf(owner)
+	a, e := openApp(client.home)
+	if e != nil {
+		t.Fatal(e)
+	}
+	g := a.groups["kb"]
+	current := g.Policy.Members[key].Address
+	if current == "" || !g.Policy.valid() {
+		a.close()
+		t.Fatal("missing signed route")
+	}
+	// Simulate an older join where the owner has since rebound to a new port.
+	g.OwnerAddress = "127.0.0.1:0"
+	e = a.save("kb")
+	if e == nil {
+		_, e = a.db.Exec("DROP TABLE local_settings")
+	}
+	a.close()
+	if e != nil {
+		t.Fatal(e)
+	}
+	owner.put("moved.md", "signed update")
+	client.cmd(0, "sync", "kb", "--require", "mac", "--timeout", "1s")
+	client.check("moved.md", "signed update")
+	client.cmd(0, "device", "mac", "tailscale", "--target", "manual-host")
+	a, e = openApp(client.home)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer a.close()
+	g = a.groups["kb"]
+	a.remember(g)
+	if hops := a.direct(g, key); len(hops) == 0 || hops[0].address != "manual-host" {
+		t.Fatal("lost override")
+	}
+}

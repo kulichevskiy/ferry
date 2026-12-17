@@ -36,6 +36,9 @@ func (a *app) direct(g *group, key string) []hop {
 			}
 		}
 	}
+	if tail == "" && !a.ssh() {
+		tail = d.InferredTailnet
+	}
 	if d.NoSSH {
 		ssh = ""
 	}

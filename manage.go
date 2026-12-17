@@ -20,8 +20,14 @@ func (a *app) remember(g *group) {
 		if g.SSH != nil && g.SSH.Key == k && d.SSH == "" {
 			d.SSH = g.SSH.Target
 		}
-		if !a.ssh() && k == g.firstPeer() && d.Tailnet == "" {
-			d.Tailnet = g.OwnerAddress
+		if !a.ssh() && k == g.firstPeer() {
+			// A signed rebind supersedes the address used for enrollment.
+			// Retain the inferred route for relays and other shared groups.
+			if m.Address != "" {
+				d.InferredTailnet = m.Address
+			} else if d.InferredTailnet == "" {
+				d.InferredTailnet = g.OwnerAddress
+			}
 		}
 		a.book.Devices[k] = d
 	}

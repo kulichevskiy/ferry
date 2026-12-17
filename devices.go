@@ -17,6 +17,7 @@ import (
 
 // Local only. In particular an advertised address is never an SSH argument.
 type knownDevice struct {
+	InferredTailnet                           string // Signed first-peer route or bootstrap, never a user override.
 	NoSSH, NoTailnet                          bool
 	TrustID                                   string
 	Relay                                     bool

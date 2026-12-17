@@ -29,3 +29,7 @@ From 14dfecf7068a49162e35cd902719de7f806e5a4d. Product snapshot 487e0c034274a2d7
 ## Review round 3 delta
 
 From e386cf473826d08b157852c6d830189aa4ea6f08. Product snapshot bc616b290bf1fd503b36a123df50e539c4524e807c3fee55ea052cba9bf7e4e2 against the same merge base, excluding task records. R2 checked for failure, success and repeat provisioning in provision.go. Previously a failed SSH request could interrupt an existing connection by leaving a new active identity. The private key now stays in a private staging directory until the remote command succeeds. Local activation uses exclusive links, private key last. Reviewed staged cleanup, cancellation, permissions and isolated fixtures against project standards. Local passes complete, remote gates outstanding.
+
+## Review round 4 delta
+
+From 79bd6767ea8eaaa06e7267873ce54765ddc38dee. Product snapshot 7fc946108e562b4e86fdcc876871ca49c0f2b79b5d311aee07719cbdc4251460 against the same merge base, excluding task records. R3 and the standards pass for the migration correction. The P2 in manage.go concerned a bootstrap address overriding signed changes on upgrade. The automatic address is now a separate local field and keeps the current signed group route and explicit user overrides ahead of inferred routes. Reviewed disabled routes, relay discovery, explicit preferences and the migrated loopback transfer. No signed or wire format changes.

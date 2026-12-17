@@ -67,7 +67,13 @@ func (w *wizard) connections() error {
 	k := keys[i]
 	d := v.Devices[k]
 	w.info(d.Name + " · " + k)
-	w.info("SSH · " + d.SSH + "   Tailscale · " + d.Tailnet)
+	tail := d.Tailnet
+	if d.NoTailnet {
+		tail = "off"
+	} else if tail == "" && d.InferredTailnet != "" {
+		tail = d.InferredTailnet + " (automatic)"
+	}
+	w.info("SSH · " + d.SSH + "   Tailscale · " + tail)
 	i, e = w.choose("Manage device", "Share another folder", "Edit access", "Stop sharing a folder", "Change remote base", "Remote setup permissions", "SSH route", "Tailscale route", "Turn relay use "+toggle(d.Relay), "Disconnect device", "Back")
 	if e != nil {
 		return e
