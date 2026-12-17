@@ -23,3 +23,7 @@ Observed bare executable in a pseudo-terminal with a new private state, empty ro
 ## PR 5, review round 1
 
 [PR](https://github.com/kulichevskiy/ferry/pull/5) to main, head 75253be93539aaf884de7cbc111938c67a8383e1. All three CI jobs passed. Codex found two P2 defects, reproduced with failing tests. Returned the PR to draft. Fixed remote listener and data-path preflight before authorizing a peer, plus directory identity binding for planned trust. TestSSHListenerPreflight, TestSSHOwnerConnect and TestTrustPlansBindDirectory cover disabled listeners, wrong ports and directory replacement. Repeated all macOS Basic checks, input 912f6ac2d7a41cce3eecb8a583599314ab3f7904347920d3d3c210d12350a923, and Linux arm64 vet and race suite. Passed. Next action is fresh CI and review on the fix commit.
+
+## PR 5, review round 2
+
+Head 14dfecf7068a49162e35cd902719de7f806e5a4d. Previous findings resolved and all CI jobs passed. Codex raised a new P2 on fallback after an offline relay. Returned the PR to draft. TestTwoRelaysOfflineAndDenied exercises two live loopback relays. The original implementation already tries the next route on an offline response and stops for an actual denial. Retained the implementation and added the regression test. Five Linux race repetitions passed, then full Linux vet and race and all macOS Basic checks passed, input 9e58e4c699904a27e344df79207e20b0e010f6f8271499ceba0d5a792c05a70f. Request fresh CI and review for the test commit.

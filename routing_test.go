@@ -1,9 +1,10 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
-
 	"testing"
 	"time"
 )
@@ -101,4 +102,60 @@ func TestTrustAndRevoke(t *testing.T) {
 	owner.cmd(0, "disconnect", "hermes")
 	client.cmd(6, "sync", "kb")
 	client.check("note.md", "one\ntwo\nthree\n")
+}
+
+func TestTwoRelaysOfflineAndDenied(t *testing.T) {
+	t.Setenv("FERRY_NETWORK", "loopback")
+	src, dst := newDevice(t, "sender"), newDevice(t, "receiver")
+	first, second := newDevice(t, "first"), newDevice(t, "second")
+	var routes []hop
+	for _, relay := range []device{first, second} {
+		group := idOf(relay)[:12]
+		relay.cmd(0, "add", group, relay.root)
+		relay.cmd(0, "device", "relay", "on")
+		addr := relay.serve()
+		for _, endpoint := range []device{src, dst} {
+			attachDirect(t, relay, device{t, endpoint.home, t.TempDir()}, group, addr)
+		}
+		routes = append(routes, hop{address: addr, relay: idOf(relay)})
+	}
+	target := idOf(dst)
+	dst.cmd(0, "device", "second", "relay", "on")
+	dst.serve()
+	a, err := openApp(src.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	// The first relay is reachable but the receiver only waits at the second.
+	if l, _, err := a.openRoute(ctx, routes[:1], target); err == nil {
+		l.Close()
+		t.Fatal("receiver unexpectedly waiting on first relay")
+	} else if err.Error() != "relay peer offline" || errors.Is(err, denied) {
+		t.Fatalf("offline relay result: %v", err)
+	}
+	for {
+		l, used, err := a.openRoute(ctx, routes, target)
+		if err == nil {
+			l.Close()
+			if used != "relay via "+routes[1].relay {
+				t.Fatalf("route %s", used)
+			}
+			break
+		}
+		if err.Error() != "relay peer offline" || ctx.Err() != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	// Unlike an offline target, an explicit rejection must stop the search.
+	first.cmd(0, "device", "relay", "off")
+	if l, _, err := a.openRoute(ctx, routes, target); !errors.Is(err, denied) {
+		if err == nil {
+			l.Close()
+		}
+		t.Fatalf("expected denial on first relay, got %v", err)
+	}
 }

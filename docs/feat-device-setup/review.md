@@ -21,3 +21,7 @@ Same base and local HEAD, product snapshot a512e55ab9682c0374fda2239983a905fc6d3
 ## Review round 1 delta
 
 From 75253be93539aaf884de7cbc111938c67a8383e1. Product snapshot f8566e9807e96e4317d93d79d9bddd0d9c0a4714f9555d2d057c65a240116a85 against the same merge base, excluding task records. R2 and R3 pass locally after reproducing both P2 findings. A Tailscale-only listener in connect.go previously allowed an unusable grant. The remote now checks listener state and the caller proves SSH and pinned TLS before handing over a signed membership. A replaced trust directory could pass the former devices.go plan. Local and SSH setup now persist the exact directory identity reviewed. Rechecked path checks, key validation, stale-plan rejection, terminal and agent guidance against project standards. No further local blockers for the delta. Fresh remote review required.
+
+## Review round 2 delta
+
+From 14dfecf7068a49162e35cd902719de7f806e5a4d. Product snapshot 487e0c034274a2d70503c9d3427e2294d0739128f30b568e26947a8bd63ce422 against the same merge base, excluding task records. R3 and the standards pass on the new loopback test. The suspected authorization error did not reproduce. network.go link.recv returns a non-nil ordinary error for the offline frame before the ready-kind check. routing.go openRoute then advances. The test verifies both the selected second relay and an explicit denial from the first using real TLS connections. No production changes in this round.
