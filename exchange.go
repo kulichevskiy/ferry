@@ -205,6 +205,9 @@ func (a *app) disconnect(name string) {
 	}
 }
 func (a *app) incoming(l link, first frame) error {
+	if first.Kind == "probe" {
+		return a.answerProbe(l, first)
+	}
 	if first.Kind == "join" {
 		return a.enroll(l, first)
 	}
@@ -511,10 +514,10 @@ func (a *app) synchronize(name string, opt options) (result, int, error) {
 		retry := []string{}
 		for _, key := range peers {
 			m, ok := g.Policy.Members[key]
-			if !ok || key == a.key {
+			if !ok || key == a.key || opt["only"] != "" && opt["only"] != key {
 				continue
 			}
-			if a.ssh() && a.sshTarget(g, key) == "" {
+			if (a.ssh() && a.sshTarget(g, key) == "") || (!a.ssh() && loopback() && m.Address == "" && key != g.Policy.Owner) {
 				inboundOnly = append(inboundOnly, m.Name)
 				continue
 			}

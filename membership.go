@@ -66,7 +66,8 @@ func (a *app) enroll(l link, f frame) error {
 		return denied
 	}
 	address := net.JoinHostPort(host, port)
-	if a.ssh() {
+	if a.ssh() || loopback() && f.Address == "" {
+		// Test clients without a listener must never dial the real default port.
 		// sshd connects from loopback, which is not a return route.
 		address = ""
 	}

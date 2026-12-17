@@ -28,6 +28,7 @@ const write = "read-write"
 
 type result map[string]any
 type config struct {
+	session       string
 	Transport     string            `yaml:"transport"`
 	SSHConfig     string            `yaml:"ssh_config,omitempty"`
 	SSHPeers      map[string]string `yaml:"ssh_peers,omitempty"`
@@ -96,6 +97,8 @@ type group struct {
 	Paused, Initial                              bool
 }
 type app struct {
+	book deviceBook
+
 	// Reuse the LocalAPI connection pool for status polling and inbound checks.
 	tailscale local.Client
 	// Only the interactive joiner holding the exclusive device lock sets these.
@@ -254,6 +257,9 @@ func (a *app) load() error {
 	db.SetMaxOpenConns(1)
 	_, e = db.Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS folders(name TEXT PRIMARY KEY, state BLOB NOT NULL);")
 	if e != nil {
+		return e
+	}
+	if e = a.loadBook(); e != nil {
 		return e
 	}
 	rows, e := db.Query("SELECT name,state FROM folders")

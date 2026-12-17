@@ -147,18 +147,28 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 	if joining && w.running() {
 		return errors.New("stop ferry run or the local Ferry service before joining, then run ferry init again to review the first sync")
 	}
-	if !existing {
-		items := []string{"SSH", "Tailscale"}
-		if !joining {
-			items = append(items, "Set up later")
+	connectNow := false
+	if !joining {
+		i, e := w.choose("How would you like to continue?", "Connect a device", "Wait for an access request", "Set up later")
+		if e != nil {
+			return e
 		}
-		i, err := w.choose("How will the devices connect?", items...)
-		if err != nil {
-			return err
+		connectNow = i == 0
+		if !existing {
+			cfg.Transport = transportSSH
+			if i == 2 {
+				cfg.Transport = ""
+			}
 		}
-		cfg.Transport = []string{transportSSH, transportTailscale, ""}[i]
-	} else {
-		w.info("Using the existing connection setting for all folders · " + cfg.Transport)
+		if existing && i == 2 {
+			connectNow = false
+		}
+	} else if !existing {
+		i, e := w.choose("Reach the other device via", "SSH", "Tailscale")
+		if e != nil {
+			return e
+		}
+		cfg.Transport = []string{transportSSH, transportTailscale}[i]
 	}
 	var target string
 	if joining {
@@ -246,6 +256,9 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 	w.ok(fmt.Sprintf("Group %s ready · %s indexed", name, counted(added.Files, "file")))
 	if len(added.Warnings) > 0 {
 		w.warn(fmt.Sprintf("Skipped %d items. Inspect ferry status before granting access.", len(added.Warnings)))
+	}
+	if connectNow {
+		return w.pickDevice(name)
 	}
 	return w.owner(name)
 }

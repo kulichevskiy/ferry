@@ -142,7 +142,8 @@ type cachedFile struct {
 	hash string
 }
 
-func (a *app) snapshot(name string) (map[string]entry, error) {
+func (a *app) snapshot(name string) (map[string]entry, error) { return a.readSnapshot(name, true) }
+func (a *app) readSnapshot(name string, store bool) (map[string]entry, error) {
 	g := a.groups[name]
 	r, e := openRoot(g)
 	if e != nil {
@@ -199,7 +200,7 @@ func (a *app) snapshot(name string) (map[string]entry, error) {
 		if h == "" {
 			return errors.New("file disappeared during scan")
 		}
-		if !a.has(h) {
+		if store && !a.has(h) {
 			f, e := r.Open(p)
 			if e != nil {
 				return e

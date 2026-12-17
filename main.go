@@ -32,9 +32,9 @@ func parse(args []string) ([]string, options, error) {
 			continue
 		}
 		switch s {
-		case "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
+		case "--session", "--yes", "--fix", "--auto-start", "--relay", "--linger", "--local", "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
 			opts[s] = "true"
-		case "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
+		case "--input-json", "--group", "--path", "--via", "--key", "--base", "--trust", "--method", "--mode", "--target", "--days", "--rules", "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
 			i++
 			if i >= len(args) || strings.HasPrefix(args[i], "--") || args[i] == "-h" {
 				return nil, nil, fmt.Errorf("missing value for %s", s)
@@ -105,6 +105,12 @@ func showFolder(v result) {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "pipe" {
+		os.Exit(pipeMain())
+	}
+	if len(os.Args) == 2 && os.Args[1] == "bridge" {
+		os.Exit(bridgeMain())
+	}
 	if interactiveInit(os.Args[1:]) {
 		os.Exit(startWizard(os.Getenv("FERRY_HOME")))
 	}
@@ -165,8 +171,24 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if e != nil {
 		return response(nil, 1, e)
 	}
+	if pos[0] == "start-user-service" {
+		if opt["--dry-run"] != "" || loopback() {
+			return response(nil, 2, denied)
+		}
+		e = ensureService(home)
+		return response(result{"running": e == nil}, 0, e)
+	}
+	if pos[0] == "provision" {
+		return provisionCLI(home, pos[1:], opt)
+	}
+	if pos[0] == "service" && (opt["--dry-run"] != "" || opt["--apply-plan"] != "" || opt["--yes"] != "") {
+		return response(nil, 2, errors.New("use an explicit service action"))
+	}
 	if _, specified := opt["--transport"]; specified && pos[0] != "init" {
 		return response(nil, 2, errors.New("--transport is set at init or in config.yaml"))
+	}
+	if (pos[0] == "init" || pos[0] == "run") && (opt["--dry-run"] != "" || opt["--apply-plan"] != "") {
+		return response(nil, 2, errors.New("unsupported plan"))
 	}
 	if pos[0] == "init" {
 		if v, ok := opt["--transport"]; ok && v != transportSSH && v != transportTailscale {
@@ -175,6 +197,20 @@ func runCLI(home string, args []string) ([]byte, int) {
 		port := 7417
 		if v := opt["--port"]; v != "" {
 			port, _ = strconv.Atoi(v)
+		}
+		if _, err := os.Stat(filepath.Join(home, "config.yaml")); err == nil {
+			var id struct{ Name, Key string }
+			b, n := runCLI(home, []string{"identity"})
+			if n != 0 {
+				return b, n
+			}
+			if json.Unmarshal(b, &id) != nil {
+				return response(nil, 1, errors.New("invalid existing identity"))
+			}
+			if opt["--name"] != "" || opt["--transport"] != "" || opt["--port"] != "" {
+				return response(nil, 2, errors.New("already initialized. Use ferry status to inspect this device"))
+			}
+			return response(result{"initialized": home, "existing": true, "name": id.Name, "key": id.Key}, 0, nil)
 		}
 		e = initHome(home, opt["--name"], port, opt["--transport"])
 		if e != nil {
@@ -228,11 +264,25 @@ func runCLI(home string, args []string) ([]byte, int) {
 func (a *app) command(pos []string, opt options) ([]byte, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out, code, e := a.localCommand(pos, opt)
+	out, code, e := a.plannedCommand(pos, opt)
 	return response(out, code, e)
 }
 func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 	action := pos[0]
+	switch action {
+	case "connect":
+		return a.connect(pos[1:], opt)
+	case "bridge-rpc":
+		return a.bridgeCommand(opt["--input-json"])
+	case "test":
+		return a.testPeers(pos[1:], opt)
+	case "discover":
+		return a.discover()
+	case "sync":
+		if len(pos) == 1 {
+			return a.syncAll(opt)
+		}
+	}
 	if action == "peers" || action == "doctor" {
 		return a.diagnose(action == "peers")
 	}
@@ -415,5 +465,5 @@ func (a *app) status(name string, g *group) result {
 		}
 		slices.Sort(inbound)
 	}
-	return result{"initial": g.Initial, "transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
+	return result{"owner": g.Policy.Owner, "initial": g.Initial, "transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
 }

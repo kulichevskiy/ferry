@@ -15,7 +15,7 @@ import (
 )
 
 func interactiveInit(args []string) bool {
-	return len(args) == 1 && args[0] == "init" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+	return (len(args) == 0 || len(args) == 1 && args[0] == "init") && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
 func stateHome(home string) (string, error) {
@@ -44,6 +44,7 @@ func display(s string) string {
 }
 
 type wizard struct {
+	session        bool
 	home           string
 	out            io.Writer
 	line           func(string, bool) (string, error)
@@ -58,7 +59,7 @@ func startWizard(home string) int {
 		w := &wizard{home: path, out: os.Stdout, color: !plain && os.Getenv("TERM") != "dumb", animate: true}
 		w.line = terminalLine
 		w.choose = w.menu
-		err = w.run()
+		err = w.dashboard()
 		if errors.Is(err, io.EOF) {
 			fmt.Println("\nSetup stopped. Run ferry init to continue.")
 			return 130
