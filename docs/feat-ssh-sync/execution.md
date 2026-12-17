@@ -17,3 +17,11 @@ Local macOS with Go 1.26.5 and OpenSSH 10.2p1 passed `go mod verify`, `go mod ti
 Local review covered the command arguments, the temporary directory boundary and the production SSH path. The Windows runner must confirm the result.
 
 On 2026-12-17 the same local gates passed with `ssh.go` at blob `37dbdf4` and `ssh_test.go` at `9421b40`. The Windows test executable cross-compiled with `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c .`. Both load tests stayed opt-in. Next, check all three PR jobs and request review of the patch and the original SSH changes.
+
+## PR #1, first review
+
+[Codex](https://github.com/kulichevskiy/ferry/pull/1#issuecomment-7797734096) reported no major issues on `2779ea9`. [CI](https://github.com/kulichevskiy/ferry/actions/runs/49994443369) passed on Ubuntu and macOS. Windows got past enrollment, but `TestSSHRecovery` failed with EOF during the first sync after import. The unknown-host error in the log is expected in a separate negative test.
+
+The test server closed the SSH transport as soon as it copied the final reply to the channel. A slow reader reproduced truncation locally in 8 of 10 runs with a 384 KiB reply. Signal EOF on the channel and wait for the client to finish before closing the transport. This changes only the test fixture. `TestSSHTunnelFinalReply` passed 50 consecutive runs after the fix.
+
+On 2026-12-17 the full local gates above passed with `ssh_test.go` at blob `54ae666`, including all six SSH tests, the Windows cross-build and 12 repetitions of exchange, recovery and migration. Only the two opt-in load tests skipped. Recheck all three remote jobs and request a new Codex review after pushing.
