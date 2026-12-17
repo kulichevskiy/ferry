@@ -12,7 +12,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -63,6 +65,18 @@ func testSSH(t *testing.T, dest string) (string, string) {
 		t.Skip("OpenSSH client unavailable")
 	}
 	dir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		// File mode 0600 does not restrict inherited Windows permissions.
+		// Limit the temporary directory before writing the SSH identity.
+		current, err := user.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant := "*" + current.Uid + ":(OI)(CI)F"
+		if out, err := exec.Command("icacls.exe", dir, "/inheritance:r", "/grant:r", grant).CombinedOutput(); err != nil {
+			t.Fatalf("restrict temporary SSH directory: %v: %s", err, out)
+		}
+	}
 	write := func(name string, data []byte) string {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, data, 0600); err != nil {
@@ -154,8 +168,17 @@ func testSSH(t *testing.T, dest string) (string, string) {
 					}
 					defer tunnel.Close()
 					go ssh.DiscardRequests(requests)
-					go func() { io.Copy(up, tunnel); up.Close() }()
+					done := make(chan struct{})
+					go func() {
+						defer close(done)
+						io.Copy(up, tunnel)
+						up.Close()
+					}()
 					io.Copy(tunnel, up)
+					// Let OpenSSH drain the final reply before closing the
+					// transport. The client closes its side after reading it.
+					tunnel.CloseWrite()
+					<-done
 					return
 				}
 			})
@@ -286,6 +309,41 @@ func TestSSHRecovery(t *testing.T) {
 	c.put("one.md", "replacement")
 	c.cmd(0, "sync", "notes", "--all")
 	b.check("one.md", "replacement")
+}
+
+func TestSSHTunnelFinalReply(t *testing.T) {
+	t.Setenv("FERRY_NETWORK", "loopback")
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cfg, _ := testSSH(t, ln.Addr().String())
+	a := app{cfg: config{SSHConfig: cfg, Port: ln.Addr().(*net.TCPAddr).Port}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	ln.SetDeadline(deadline)
+	client, err := a.dialSSH(ctx, "ferry-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server, err := ln.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Close the service before reading a reply larger than a pipe buffer.
+	server.SetDeadline(deadline)
+	want := bytes.Repeat([]byte("final reply\n"), 32<<10)
+	_, err = server.Write(want)
+	if err := errors.Join(err, server.Close()); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(want))
+	if n, err := io.ReadFull(client, got); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("received %d of %d bytes: %v", n, len(want), err)
+	}
 }
 
 func TestSSHTunnelTimeout(t *testing.T) {
