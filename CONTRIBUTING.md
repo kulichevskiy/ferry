@@ -51,6 +51,8 @@ Keep changes focused. Add a regression test for behavior changes. For sync chang
 
 ## Packaging
 
+The public installer in `scripts/install.sh` pins the official release version and signing key. Keep it in sync with both guides and the [SSH walkthrough](docs/ssh-lab.ru.md). For an official release, include its exact bytes as `install.sh` in the signed checksums. Put the Windows ZIP digest in the release notes because the ZIP itself contains the guides.
+
 Use a clean checkout containing only reviewed source files. The helper requires Python 3.8+, Go, and OpenSSH with `ssh-keygen -Y`. It creates local ZIPs for five targets, third-party notices, a source ZIP, `SHA256SUMS` and an OpenSSH signature. It never uploads artifacts. Use a fresh version name on each run.
 
 ```sh
