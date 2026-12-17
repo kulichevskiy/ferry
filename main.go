@@ -17,24 +17,6 @@ import (
 
 var version = "dev"
 
-const usage = `Ferry · peer-to-peer folder sync
-  help    version    identity
-  init [--name NAME] [--port 7417] [--transport tailscale|ssh]
-  add GROUP PATH [--profile obsidian-agent]
-  join GROUP PATH --owner HOST[:PORT]    requests
-  approve GROUP REQUEST --read-only|--read-write    revoke GROUP DEVICE
-  peers    doctor    run    service install|start|stop|uninstall
-  recovery export GROUP --output FILE    recovery import GROUP PATH --input FILE --peer HOST
-  sync GROUP [--dry-run | --apply-plan ID] [--require NAME | --all] [--timeout 30s]
-  status [GROUP]    pause GROUP    resume GROUP
-  history GROUP FILE     restore GROUP FILE [--version ID] [--output PATH]
-  conflicts GROUP        resolve GROUP ID --use-file PATH
-  trash GROUP            deletions GROUP [--confirm ID | --cancel ID]
-  ignore explain GROUP PATH     ignore publish GROUP
-SSH mode uses --owner [user@]ALIAS[:FERRY_PORT] and an SSH host key already verified in known_hosts.
-Configure SSH login ports in OpenSSH config. Use ssh_peers in config.yaml for additional outbound routes.
-Set FERRY_HOME to change the state directory. Use --json for automation.`
-
 type options map[string]string
 
 func parse(args []string) ([]string, options, error) {
@@ -42,6 +24,9 @@ func parse(args []string) ([]string, options, error) {
 	opts := options{}
 	for i := 0; i < len(args); i++ {
 		s := args[i]
+		if s == "-h" {
+			s = "--help"
+		}
 		if !strings.HasPrefix(s, "--") {
 			pos = append(pos, s)
 			continue
@@ -51,7 +36,7 @@ func parse(args []string) ([]string, options, error) {
 			opts[s] = "true"
 		case "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
 			i++
-			if i >= len(args) || strings.HasPrefix(args[i], "--") {
+			if i >= len(args) || strings.HasPrefix(args[i], "--") || args[i] == "-h" {
 				return nil, nil, fmt.Errorf("missing value for %s", s)
 			}
 			opts[s] = args[i]
@@ -120,16 +105,7 @@ func showFolder(v result) {
 	}
 }
 func main() {
-	home := os.Getenv("FERRY_HOME")
-	if home == "" {
-		dir, e := os.UserHomeDir()
-		if e != nil {
-			fmt.Fprintln(os.Stderr, e)
-			os.Exit(1)
-		}
-		home = filepath.Join(dir, ".ferry")
-	}
-	out, code := runCLI(home, os.Args[1:])
+	out, code := runCLI(os.Getenv("FERRY_HOME"), os.Args[1:])
 	if slices.Contains(os.Args, "--json") {
 		fmt.Println(string(out))
 	} else {
@@ -166,18 +142,28 @@ func main() {
 	os.Exit(code)
 }
 func runCLI(home string, args []string) ([]byte, int) {
-	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
-		return response(result{"version": version, "protocol": protocol}, 0, nil)
+	if len(args) > 0 && args[0] == "--version" {
+		args = append([]string{"version"}, args[1:]...)
 	}
 	pos, opt, e := parse(args)
 	if e != nil {
 		return response(nil, 2, e)
 	}
+	if len(pos) == 0 || pos[0] == "help" || opt["--help"] != "" {
+		return showHelp(pos)
+	}
+	if pos[0] == "version" {
+		return response(result{"version": version, "protocol": protocol}, 0, nil)
+	}
 	if opt["--dry-run"] != "" && opt["--apply-plan"] != "" || opt["--require"] != "" && opt["--all"] != "" {
 		return response(nil, 2, errors.New("incompatible options"))
 	}
-	if len(pos) == 0 || pos[0] == "help" || opt["--help"] != "" {
-		return response(result{"help": usage}, 0, nil)
+	if home == "" {
+		dir, err := os.UserHomeDir()
+		if err != nil {
+			return response(nil, 1, err)
+		}
+		home = filepath.Join(dir, ".ferry")
 	}
 	if _, specified := opt["--transport"]; specified && pos[0] != "init" {
 		return response(nil, 2, errors.New("--transport is set at init or in config.yaml"))

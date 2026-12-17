@@ -6,6 +6,8 @@ Use this runbook when an operator asks you to connect two machines. It also cove
 
 ## 1. Establish scope and inspect both devices
 
+Before initialization, run `ferry help` to see the installed commands or `ferry help start` for setup steps. To read a command's instructions programmatically, run `ferry help sync --json` and use the `help` string. Help works offline and leaves device state untouched.
+
 Record the following in a private task context. Use the operator's values in place of the examples.
 
 | Input | Example |

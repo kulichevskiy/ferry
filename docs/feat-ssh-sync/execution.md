@@ -25,3 +25,15 @@ On 2026-12-17 the same local gates passed with `ssh.go` at blob `37dbdf4` and `s
 The test server closed the SSH transport as soon as it copied the final reply to the channel. A slow reader reproduced truncation locally in 8 of 10 runs with a 384 KiB reply. Signal EOF on the channel and wait for the client to finish before closing the transport. This changes only the test fixture. `TestSSHTunnelFinalReply` passed 50 consecutive runs after the fix.
 
 On 2026-12-17 the full local gates above passed with `ssh_test.go` at blob `54ae666`, including all six SSH tests, the Windows cross-build and 12 repetitions of exchange, recovery and migration. Only the two opt-in load tests skipped. Recheck all three remote jobs and request a new Codex review after pushing.
+
+## PR #1, second review and handoff
+
+On 2026-12-17 [CI](https://github.com/kulichevskiy/ferry/actions/runs/49995341622) passed Windows, macOS and Ubuntu on `e7db1bb6aec41394d37bfda52f4367a575e344a0`. [Codex](https://github.com/kulichevskiy/ferry/pull/1#issuecomment-7797827237) completed review of this head with no major issues. The [request](https://github.com/kulichevskiy/ferry/pull/1#issuecomment-7797803218) also linked the earlier SSH change. There were no open threads or required approvals. GitHub reported [PR #1](https://github.com/kulichevskiy/ferry/pull/1) mergeable into `main` at `d6e1472`. Left open for the maintainer. The PR description links the results so the reviewed head stays unchanged.
+
+## PR #1, CLI help and README update
+
+The maintainer requested this change in the same PR, with a fresh Codex review and no merge. The update adds offline help for individual commands and guides for setup, membership, additional folders and SSH. Both README prompts ask for the operator's paths.
+
+On 2026-12-17 the full local checks passed with `help.go` at `ecd0da2`, `main.go` at `9f57366` and `help_test.go` at `b78fd24`. The race suite passed 24 tests and skipped the two opt-in load tests. The Windows test executable cross-compiled. A three-device loopback run checked the documented enrollment, preview, two-way exchange, unchanged second pass, revocation, second group and pause/resume steps with an isolated binary.
+
+For the reviewed commit and any findings, see the [Codex review summary](https://github.com/kulichevskiy/ferry/pull/1#issuecomment-7797707153), [platform checks](https://github.com/kulichevskiy/ferry/pull/1/checks) and the verification section of [PR #1](https://github.com/kulichevskiy/ferry/pull/1).
