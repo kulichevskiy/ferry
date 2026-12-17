@@ -36,6 +36,21 @@ func (a *app) direct(g *group, key string) []hop {
 			}
 		}
 	}
+	if g == nil && tail == "" && !a.ssh() && !d.NoTailnet {
+		// A relay may be an ordinary member of a different shared folder.
+		// Use only current memberships and keep this address out of SSH.
+		for _, name := range slices.Sorted(maps.Keys(a.groups)) {
+			shared := a.groups[name]
+			if shared.Paused || shared.Initial || shared.Policy.Members[a.key].Role == "" {
+				continue
+			}
+			m := shared.Policy.Members[key]
+			if m.Role != "" && m.Address != "" {
+				tail = m.Address
+				break
+			}
+		}
+	}
 	if tail == "" && !a.ssh() {
 		tail = d.InferredTailnet
 	}
@@ -279,7 +294,12 @@ func (a *app) links(ctx context.Context) {
 			if len(routes) == 0 {
 				continue
 			}
-			id := hash(encode([]any{k, d}))
+			// A signed route change must also restart the waiting connection.
+			addresses := make([]string, 0, len(routes))
+			for _, route := range routes {
+				addresses = append(addresses, route.address)
+			}
+			id := hash(encode([]any{k, d, addresses}))
 			wanted[id] = true
 			if active[id] == nil {
 				child, cancel := context.WithCancel(ctx)

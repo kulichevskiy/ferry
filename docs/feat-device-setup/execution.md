@@ -35,3 +35,7 @@ Head e386cf473826d08b157852c6d830189aa4ea6f08. Relay discussion resolved. Linux 
 ## PR 5, review round 4
 
 Head 79bd6767ea8eaaa06e7267873ce54765ddc38dee. Key activation discussion resolved. Ubuntu and Windows passed, macOS still queued at rework. Codex found a stale bootstrap address overriding a current signed address during upgrade. Returned to draft. TestMigratedOwnerRouteUsesSignedAddress failed against the former route and passed after the fix, including actual transferred bytes and preservation of an explicit override. Local macOS Basic and Linux arm64 vet and race passed, input 89e48f25a4ea68dfa45440e827cb27497a2459e708fdfdf050cc6d9993751396. Require fresh CI and review.
+
+## PR 5, review round 5
+
+Head 5021495ee368ab309454079f92184da5a91e94ad. Prior discussion resolved and three CI jobs passed. Codex identified another R3 case where a non-owner Tailscale relay had an address in a shared group but no local override. Returned to draft. TestNonOwnerRelayAddress reproduced the missing route and now verifies the signed relay address on both routing paths, a pinned TLS connection, a manual override and disabling the route. macOS Basic and Linux arm64 vet and race passed on input 14af56f1901bf8f7c2211402c4d6594795c4e5c15189e7b8b5bf2ca31a0f296c. Await fresh remote gates.

@@ -33,3 +33,7 @@ From e386cf473826d08b157852c6d830189aa4ea6f08. Product snapshot bc616b290bf1fd50
 ## Review round 4 delta
 
 From 79bd6767ea8eaaa06e7267873ce54765ddc38dee. Product snapshot 7fc946108e562b4e86fdcc876871ca49c0f2b79b5d311aee07719cbdc4251460 against the same merge base, excluding task records. R3 and the standards pass for the migration correction. The P2 in manage.go concerned a bootstrap address overriding signed changes on upgrade. The automatic address is now a separate local field and keeps the current signed group route and explicit user overrides ahead of inferred routes. Reviewed disabled routes, relay discovery, explicit preferences and the migrated loopback transfer. No signed or wire format changes.
+
+## Review round 5 delta
+
+From 5021495ee368ab309454079f92184da5a91e94ad. Product snapshot afed51d76606df6a7f7eb4223e43477834bc2c43a94ddde4f212b13c9b9db5ad against the same merge base, excluding task records. R3 rechecked for non-owner relays. routing.go now searches active signed memberships for an automatic Tailscale endpoint and includes the resolved address when tracking waiting connections. Verified both halves of the relay use this lookup, with an explicit override and opt-out retaining priority. The standards pass confirmed that no signed address is passed to OpenSSH. No persisted state changes in this round.

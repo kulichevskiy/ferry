@@ -198,3 +198,53 @@ func TestMigratedOwnerRouteUsesSignedAddress(t *testing.T) {
 		t.Fatal("lost override")
 	}
 }
+
+func TestNonOwnerRelayAddress(t *testing.T) {
+	t.Setenv("FERRY_NETWORK", "loopback")
+	owner, relay, dst := newDevice(t, "owner"), newDevice(t, "relay-host"), newDevice(t, "receiver")
+	owner.cmd(0, "add", "common", owner.root)
+	addr := owner.serve()
+	relay.cmd(0, "device", "relay", "on")
+	relayAddress := relay.serve()
+	attachDirect(t, owner, relay, "common", addr)
+	attachDirect(t, owner, dst, "common", addr)
+	relay.cmd(0, "sync", "common", "--require", "owner")
+	dst.cmd(0, "device", "relay-host", "relay", "on")
+	a, e := openApp(dst.home)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer a.close()
+	k := idOf(relay)
+	g := newGroup(t.TempDir())
+	g.Routing = routePreference{"relay", k}
+	check := func(want string) {
+		t.Helper()
+		for _, hops := range [][]hop{a.direct(nil, k), a.routes(g, idOf(owner))} {
+			if want == "" && len(hops) == 0 {
+				continue
+			}
+			if len(hops) != 1 || hops[0].address != want || hops[0].ssh {
+				t.Fatalf("want %q got %v", want, hops)
+			}
+		}
+	}
+	check(relayAddress)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	l, _, e := a.openRoute(ctx, a.direct(nil, k), k)
+	if e != nil {
+		t.Fatal(e)
+	}
+	l.Close()
+	for _, target := range []string{"manual-host", "off"} {
+		if _, code := a.command([]string{"device", k, "tailscale"}, options{"--target": target}); code != 0 {
+			t.Fatal(code)
+		}
+		if target == "off" {
+			check("")
+		} else {
+			check(target)
+		}
+	}
+}
