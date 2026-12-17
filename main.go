@@ -270,6 +270,17 @@ func (a *app) command(pos []string, opt options) ([]byte, int) {
 func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 	action := pos[0]
 	switch action {
+	case "invitations":
+		return a.pendingOffers(), 0, nil
+	case "invite":
+		return a.invite(pos[1:], opt)
+	case "accept":
+		if len(pos) != 2 || opt["--apply-plan"] == "" {
+			return nil, 2, errors.New("accept ID --path PATH needs --dry-run then --apply-plan")
+		}
+		return a.acceptOffer(pos[1], opt["--path"], false)
+	case "route", "device", "disconnect", "trust":
+		return a.deviceCommand(pos, opt)
 	case "connect":
 		return a.connect(pos[1:], opt)
 	case "bridge-rpc":
@@ -288,6 +299,9 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 	}
 	args := pos[1:]
 	if action == "join" && len(args) == 2 {
+		if opt["--via"] != "" {
+			return a.joinVia(args[0], args[1], opt["--via"], opt["--peer"], opt["--key"])
+		}
 		return a.join(args[0], args[1], opt["--owner"])
 	}
 	if action == "requests" {
@@ -457,13 +471,13 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 }
 func (a *app) status(name string, g *group) result {
 	var inbound []string
-	if a.ssh() {
+	{
 		for key, m := range g.Policy.Members {
-			if key != a.key && a.sshTarget(g, key) == "" {
+			if key != a.key && len(a.routes(g, key)) == 0 {
 				inbound = append(inbound, m.Name)
 			}
 		}
 		slices.Sort(inbound)
 	}
-	return result{"owner": g.Policy.Owner, "initial": g.Initial, "transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
+	return result{"routing": g.Routing, "actual": g.Actual, "owner": g.Policy.Owner, "initial": g.Initial, "transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
 }

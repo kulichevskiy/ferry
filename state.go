@@ -75,6 +75,13 @@ type deletion struct {
 	Blocked bool
 }
 type group struct {
+	Offers   map[string]string
+	Mail     map[string]forwardedRequest
+	Removals map[string]forwardedRemoval
+	Routing  routePreference
+	Via      string
+	Actual   map[string]string
+
 	SSH                                          *sshRoute `json:",omitempty"`
 	Profile                                      string
 	Offline                                      map[string]string
@@ -97,6 +104,9 @@ type group struct {
 	Paused, Initial                              bool
 }
 type app struct {
+	rendezvous map[string]chan rendezvousPipe
+	altAddress string
+
 	book deviceBook
 
 	// Reuse the LocalAPI connection pool for status polling and inbound checks.

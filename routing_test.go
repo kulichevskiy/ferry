@@ -1,0 +1,104 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+
+	"testing"
+	"time"
+)
+
+func idOf(d device) string { return d.cmd(0, "identity")["key"].(string) }
+func attachDirect(t *testing.T, owner, peer device, name, addr string) {
+	t.Helper()
+	r := peer.cmd(0, "join", name, peer.root, "--owner", addr)
+	owner.cmd(0, "approve", name, r["request"].(string), "--read-write")
+	peer.cmd(0, "sync", name)
+}
+func TestGatewayQueue(t *testing.T) {
+	t.Setenv("FERRY_NETWORK", "loopback")
+	owner, server, client := newDevice(t, "laptop"), newDevice(t, "storage"), newDevice(t, "mini")
+	owner.put("seed.md", "hello")
+	owner.cmd(0, "add", "notes", owner.root)
+	// Neither the owner nor the new client needs to accept SSH here.
+	addr := owner.serve()
+	via := server.serve()
+	attachDirect(t, owner, server, "notes", addr)
+	r := client.cmd(0, "join", "notes", client.root, "--via", via, "--peer", idOf(server), "--key", idOf(owner))
+	if _, e := os.Stat(filepath.Join(client.root, "seed.md")); !os.IsNotExist(e) {
+		t.Fatal("unapproved transfer")
+	}
+	client.cmd(5, "sync", "notes")
+	server.cmd(0, "sync", "notes", "--require", "laptop")
+	owner.cmd(0, "approve", "notes", r["request"].(string), "--read-write")
+	server.cmd(0, "sync", "notes", "--require", "laptop")
+	client.cmd(0, "sync", "notes", "--require", "storage")
+	client.check("seed.md", "hello")
+	client.put("answer.md", "without connecting to owner")
+	client.cmd(0, "sync", "notes", "--require", "storage")
+	server.check("answer.md", "without connecting to owner")
+}
+func TestPrivateRelay(t *testing.T) {
+	t.Setenv("FERRY_NETWORK", "loopback")
+	owner, store, mini := newDevice(t, "owner"), newDevice(t, "store"), newDevice(t, "mini")
+	store.cmd(0, "add", "common", store.root)
+	store.cmd(0, "device", "relay", "on")
+	addr := store.serve()
+	attachDirect(t, store, owner, "common", addr)
+	attachDirect(t, store, mini, "common", addr)
+	owner.cmd(0, "sync", "common")
+	mini.cmd(0, "device", "store", "relay", "on")
+	owner.cmd(0, "device", "store", "relay", "on")
+	mini.serve()
+	secret := t.TempDir()
+	local := device{t, owner.home, secret}
+	local.put("letter.md", "private payload")
+	local.cmd(0, "add", "private", secret)
+	local.cmd(0, "route", "private", "--mode", "relay", "--via", "store")
+	local.cmd(0, "invite", "private", "mini", "--read-write")
+	var id string
+	for limit := time.Now().Add(8 * time.Second); time.Now().Before(limit) && id == ""; {
+		runCLI(local.home, []string{"sync", "private", "--timeout", "1s"})
+		incoming := mini.cmd(0, "invitations")["incoming"]
+		if in, ok := incoming.(map[string]any); ok {
+			for k := range in {
+				id = k
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if id == "" {
+		t.Fatal("no relayed offer")
+	}
+	dest := t.TempDir()
+	plan := mini.cmd(0, "accept", id, "--path", dest, "--dry-run")
+	mini.cmd(0, "accept", id, "--path", dest, "--apply-plan", plan["plan"].(string))
+	recv := device{t, mini.home, dest}
+	for limit := time.Now().Add(12 * time.Second); time.Now().Before(limit); {
+		runCLI(local.home, []string{"sync", "private", "--timeout", "2s"})
+		if b, _ := os.ReadFile(filepath.Join(dest, "letter.md")); string(b) == "private payload" {
+			break
+		}
+		time.Sleep(450 * time.Millisecond)
+	}
+	recv.check("letter.md", "private payload")
+	if store.cmd(0, "status")["folders"].(map[string]any)["private"] != nil {
+		t.Fatal("relay registered private folder")
+	}
+	if _, err := os.Stat(filepath.Join(store.home, "objects", hash([]byte("private payload")))); !os.IsNotExist(err) {
+		t.Fatal("relay stored content")
+	}
+	local.cmd(0, "route", "private", "--mode", "direct")
+	local.cmd(3, "sync", "private")
+}
+func TestTrustAndRevoke(t *testing.T) {
+	owner, client := pair(t, "--read-write")
+	base := t.TempDir()
+	client.cmd(0, "trust", "mac", "--path", base)
+	owner.cmd(0, "device", "hermes", "role", "--group", "kb", "--read-only")
+	client.cmd(0, "sync", "kb")
+	client.check("note.md", "one\ntwo\nthree\n")
+	owner.cmd(0, "disconnect", "hermes")
+	client.cmd(6, "sync", "kb")
+	client.check("note.md", "one\ntwo\nthree\n")
+}

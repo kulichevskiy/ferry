@@ -17,6 +17,7 @@ import (
 // Only the interactive SSH login or local control socket can invoke these
 // operations. No incoming network frame can select a local filesystem path.
 type setupRequest struct {
+	Relay                                                 bool
 	Action, Group, Path, Device, Owner, Stamp, Trust, Key string
 	Rules                                                 []string
 	Policy                                                *policy
@@ -178,10 +179,23 @@ func (a *app) bridgeCommand(payload string) (result, int, error) {
 				return nil, 1, err
 			}
 		}
+		if q.Relay {
+			a.book.Relay = true
+		}
 		d := a.book.Devices[q.Owner]
 		d.Name = p.Members[q.Owner].Name
 		if q.Trust != "" {
+			if e := validBase(q.Trust); e != nil {
+				return nil, 2, e
+			}
 			d.Trust = q.Trust
+			if d.Trust != "ask" {
+				d.Trust, e = filepath.EvalSymlinks(expand(d.Trust))
+				if e != nil {
+					return nil, 1, e
+				}
+				d.TrustID = fileIdentity(d.Trust)
+			}
 		}
 		a.book.Devices[q.Owner] = d
 		if e = a.saveBook(); e != nil {
@@ -269,7 +283,7 @@ func (a *app) connect(args []string, opt options) (result, int, error) {
 	if !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, "/") {
 		return nil, 2, errors.New("choose an absolute remote path or ~/folder")
 	}
-	q := setupRequest{Action: "preview", Group: name, Path: path, Owner: a.key, Rules: g.Policy.Rules, Trust: opt["--trust"]}
+	q := setupRequest{Action: "preview", Group: name, Path: path, Owner: a.key, Rules: g.Policy.Rules, Relay: opt["--relay"] != "", Trust: opt["--trust"]}
 	loc, e := a.remoteSetup(host, q, opt["--session"] != "")
 	if e != nil {
 		return nil, 3, e
@@ -332,6 +346,9 @@ func (a *app) connect(args []string, opt options) (result, int, error) {
 	d := a.book.Devices[loc.Key]
 	d.Name = loc.Device
 	d.SSH = host
+	if q.Relay {
+		d.Relay = true
+	}
 	if opt["--base"] != "" {
 		d.Base = opt["--base"]
 	}

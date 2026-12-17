@@ -92,13 +92,3 @@ func (a *app) testPeers(args []string, opt options) (result, int, error) {
 	}
 	return result{"group": n, "peer": g.Policy.Members[k].Name, "sent": true, "edited_reply": true, "cleaned": true, "elapsed_ms": time.Since(start).Milliseconds(), "reply_ms": time.Since(sent).Milliseconds()}, 0, nil
 }
-func (a *app) dialPeer(ctx context.Context, n, k string) (link, error) {
-	g := a.groups[n]
-	addr := g.Policy.Members[k].Address
-	if a.ssh() {
-		addr = a.sshTarget(g, k)
-	} else if addr == "" && k == g.Policy.Owner {
-		addr = g.OwnerAddress
-	}
-	return a.dial(ctx, addr, k)
-}

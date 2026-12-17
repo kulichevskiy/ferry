@@ -45,7 +45,7 @@ func (w *wizard) verifyPeer(a *app, target, pin string) (string, error) {
 		w.ok("Connected over Tailscale")
 	}
 	w.ok("Ferry is running on " + device + " · " + protocol)
-	w.info("Owner key  " + key)
+	w.info("Endpoint key  " + key)
 	yes, e := w.confirm("Does the full key match the owner over a trusted channel?")
 	if e != nil {
 		return "", e
@@ -56,7 +56,8 @@ func (w *wizard) verifyPeer(a *app, target, pin string) (string, error) {
 	return key, nil
 }
 
-func (w *wizard) join(name, path, target string) (err error) {
+func (w *wizard) join(name, path, target string) error { return w.joinThrough(name, path, target, "") }
+func (w *wizard) joinThrough(name, path, target, owner string) (err error) {
 	a, e := openApp(w.home)
 	if e != nil {
 		return e
@@ -68,10 +69,19 @@ func (w *wizard) join(name, path, target string) (err error) {
 	}
 	a.reviewing = name
 	if e = w.wait("Requesting access…", func() error {
-		_, _, err := a.joinPinned(name, path, target, key)
+		_, _, err := a.joinAt(name, path, target, key, owner)
 		return err
 	}); e != nil {
 		return fmt.Errorf("could not join %s: %w. Check the group name and try ferry init again", name, e)
+	}
+	if owner != "" && a.groups[name].JoinID != "" {
+		w.info("Request ID " + a.groups[name].JoinID)
+		w.info("Public key " + a.key)
+		wait, e := w.confirm("Request queued. Wait here for approval?")
+		if e != nil || !wait {
+			w.info("Run ferry again to resume.")
+			return e
+		}
 	}
 	return w.firstSync(a, name)
 }
@@ -98,7 +108,7 @@ func (w *wizard) resume(name string) (err error) {
 	}
 	w.info("Local folder · " + g.Path)
 	w.info("Owner · " + target)
-	if _, e = w.verifyPeer(a, target, g.OwnerKey); e != nil {
+	if _, e = w.verifyPeer(a, target, g.endpointPin()); e != nil {
 		return e
 	}
 	a.reviewing = name
@@ -171,7 +181,7 @@ func (w *wizard) firstSync(a *app, name string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		var e error
-		preview, e = a.exchange(ctx, name, g.OwnerKey, options{"--dry-run": "true"})
+		preview, e = a.exchange(ctx, name, g.firstPeer(), options{"--dry-run": "true"})
 		return e
 	})
 	if err != nil {
@@ -221,7 +231,7 @@ func (w *wizard) firstSync(a *app, name string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		var e error
-		sent, e = a.exchange(ctx, name, g.OwnerKey, options{"--apply-plan": p["plan"].(string)})
+		sent, e = a.exchange(ctx, name, g.firstPeer(), options{"--apply-plan": p["plan"].(string)})
 		return e
 	})
 	if err != nil {

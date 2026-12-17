@@ -17,9 +17,14 @@ import (
 
 // Local only. In particular an advertised address is never an SSH argument.
 type knownDevice struct {
+	TrustID                                   string
+	Relay                                     bool
 	Name, SSH, Tailnet, Base, Trust, Identity string
 }
 type deviceBook struct {
+	Incoming         map[string]invitation
+	Relay, Alternate bool
+
 	Devices map[string]knownDevice
 	Quiet   bool
 }
@@ -117,7 +122,11 @@ func (a *app) discover() (result, int, error) {
 		d := a.book.Devices[id]
 		add(d.SSH, "SSH", id)
 		if d.SSH == "" {
-			add(d.Tailnet, "Tailscale", id)
+			if d.Tailnet != "" {
+				add(d.Tailnet, "Tailscale", id)
+			} else {
+				add(d.Name, "Paired", id)
+			}
 		}
 	}
 	if !loopback() {
@@ -170,10 +179,33 @@ func (a *app) plannedCommand(pos []string, opt options) (result, int, error) {
 	}
 	state := map[string]any{}
 	for name, g := range a.groups {
-		state[name] = []any{g.Policy, g.Requests, g.Disk, g.Pending, g.Proposals, g.Paused, g.Profile, g.Path, g.RootID}
+		state[name] = []any{g.Policy, g.Requests, g.Disk, g.Pending, g.Proposals, g.Paused, g.Profile, g.Path, g.RootID, g.Routing, g.Offers}
 	}
-	plan := hash(encode([]any{version, a.key, pos, flags, a.book, state}))
+	var loc location
+	if action == "accept" {
+		if len(pos) != 2 {
+			return nil, 2, errors.New("accept ID --path PATH")
+		}
+		v, ok := a.book.Incoming[pos[1]]
+		if !ok {
+			return nil, 5, errors.New("unknown invitation")
+		}
+		path := opt["--path"]
+		if path == "" {
+			path = "~/" + v.Name
+		}
+		var e error
+		loc, e = a.setupLocation(setupRequest{Group: v.Name, Owner: v.Sender, Path: path, Rules: v.Policy.Rules})
+		if e != nil {
+			return nil, 1, e
+		}
+	}
+	plan := hash(encode([]any{version, a.key, pos, flags, a.book, state, loc.Stamp}))
 	out := result{"plan": plan, "command": pos, "options": flags, "device": a.cfg.Name}
+	if action == "accept" {
+		out["path"] = loc.Path
+		out["files"] = len(loc.Files)
+	}
 	if opt["--dry-run"] != "" {
 		return out, 0, nil
 	}

@@ -13,6 +13,8 @@ import (
 )
 
 type folderView struct {
+	Actual                             map[string]string
+	Routing                            routePreference
 	Path, Owner, Self, Role, LastError string
 	Members                            map[string]member
 	Files                              int
@@ -126,9 +128,9 @@ func (w *wizard) dashboard() error {
 				e = w.configure(config{Name: id.Name, Transport: info.Transport}, groups, setupDraft{}, roots)
 			}
 		case 4:
-			e = w.run()
+			e = w.reviewInbox()
 		case 5:
-			e = w.show("discover")
+			e = w.connections()
 		case 6:
 			e = w.show("doctor")
 		default:
@@ -154,13 +156,16 @@ func (w *wizard) folderMenu(n string, g folderView) error {
 		if k == g.Self {
 			label += " · This device"
 		}
+		if route := g.Actual[k]; route != "" {
+			label += " · " + route
+		}
 		w.info("  " + m.Name + " · " + label)
 	}
 	pause := "pause"
 	if g.Paused {
 		pause = "resume"
 	}
-	i, e := w.choose("Folder actions", "Sync now", "Connect a device", "Test synchronization", "Conflicts", "Restore files", "Review deletions", strings.ToUpper(pause[:1])+pause[1:], "Back")
+	i, e := w.choose("Folder actions", "Sync now", "Connect a device", "Test synchronization", "Conflicts", "Restore files", "Review deletions", strings.ToUpper(pause[:1])+pause[1:], "Connection preference", "Back")
 	if e != nil {
 		return e
 	}
@@ -197,6 +202,8 @@ func (w *wizard) folderMenu(n string, g folderView) error {
 			return errors.New("review unfinished setup before resuming")
 		}
 		return w.show(pause, n)
+	case 7:
+		return w.routeMenu(n)
 	}
 	return nil
 }
@@ -238,12 +245,33 @@ func (w *wizard) pickDevice(n string) error {
 		default:
 			target := d.Devices[i]
 			addr = target.Host
+			if target.Key != "" {
+				j, err := w.choose("Known device · "+target.Host, "Invite now or when online", "Configure via SSH", "Back")
+				if err != nil {
+					return err
+				}
+				if j == 0 {
+					return w.queueInvite(n, target.Key, target.Host)
+				}
+				if j == 2 {
+					continue
+				}
+			}
 			if target.Kind == "Tailscale" {
 				j, err := w.choose("How should "+addr+" connect?", "Set up via SSH on this host", "Wait for a request", "Back")
 				if err != nil {
 					return err
 				}
 				if j == 1 {
+					var state struct{ Transport string }
+					if e = w.call(&state, "status", n); e != nil {
+						return e
+					}
+					if state.Transport == transportSSH {
+						if err = w.call(nil, "device", "alternate", "on"); err != nil {
+							return err
+						}
+					}
 					return w.owner(n)
 				}
 				if j == 2 {
@@ -375,8 +403,15 @@ func (w *wizard) connectHost(n, host string) error {
 			return e
 		}
 	}
+	relay, e := w.confirm("Allow this server to relay encrypted traffic between authorized devices?")
+	if e != nil {
+		return e
+	}
 	args := []string{"connect", host, "--group", n, "--key", fmt.Sprint(info["key"])}
 	for {
+		if relay && !slices.Contains(args, "--relay") {
+			args = append(args, "--relay")
+		}
 		if w.session && !slices.Contains(args, "--session") {
 			args = append(args, "--session")
 		}
@@ -408,7 +443,15 @@ func (w *wizard) connectHost(n, host string) error {
 			if e != nil {
 				return e
 			}
-			args = append([]string{"connect", host, "--group", n, "--key", p.Key, "--path", path}, []string{"--read-write", "--read-only"}[j])
+			base, e := w.ask("Default base for future folders", "~", false)
+			if e != nil {
+				return e
+			}
+			trust, e := w.ask("Remote setup · ask or an existing dedicated directory", "ask", false)
+			if e != nil {
+				return e
+			}
+			args = append([]string{"connect", host, "--group", n, "--key", p.Key, "--path", path, "--base", base, "--trust", trust}, []string{"--read-write", "--read-only"}[j])
 			continue
 		}
 		if !p.Running {

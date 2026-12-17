@@ -5,3 +5,7 @@ Full-send from the agreed walkthrough. Intent, spec and plan at revision 1 accep
 ## T01
 
 macOS arm64 Go 1.26.5. Input 08035a589675f3703b06441dcd2cbe06cc702d424e648f48ca4832f1b150f10f (sorted tracked and new Go, module and installer files via git hash-object --stdin-paths and shasum -a256). Passed go mod verify, go mod tidy -diff, gofmt -l, go vet ./..., go build -trimpath, TMPDIR=/tmp FERRY_NETWORK=loopback go test -race -count=1 -timeout 4m ./... including test SSH server, owner-first merge, stale and unsafe approval refusal, probe cleanup and wizard. Strict initial sync first exposed that a loopback peer without a listener could point to a real default port. Removed that assumption, retained key rejection, reran successfully. Claim T02. Real service managers and passwords are outside test fixtures.
+
+## T02
+
+T01 integrated in 8127d6b. macOS arm64 Go 1.26.5, input bd2016de1a0b736415520f8c6813f571bd10b4117b0ee155815e922e043c88c5, same Basic commands and digest as T01 passed including race. The original relay assertion also matched the OS temporary path. Replaced with exact group-key and object-store checks. TestPrivateRelay, TestGatewayQueue and TestTrustAndRevoke passed on isolated loopback. Keep Tailscale and credential-bearing systems out of live tests. Claim T03.

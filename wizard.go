@@ -139,11 +139,11 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 	if err != nil {
 		return err
 	}
-	choice, err := w.choose("Is this folder already shared through Ferry?", "No, start a new sync", "Yes, join an existing sync")
+	choice, err := w.choose("Is this folder already shared through Ferry?", "No, start a new sync", "Yes, join an existing sync", "Join through an existing member")
 	if err != nil {
 		return err
 	}
-	joining := choice == 1
+	joining := choice != 0
 	if joining && w.running() {
 		return errors.New("stop ferry run or the local Ferry service before joining, then run ferry init again to review the first sync")
 	}
@@ -244,6 +244,16 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 		w.ok("Created a private device key for " + cfg.Name)
 	}
 	if joining {
+		if choice == 2 {
+			owner, e := w.ask("Verified public key of the group owner", "", false)
+			if e != nil {
+				return e
+			}
+			if !validHash(owner) {
+				return errors.New("invalid owner key")
+			}
+			return w.joinThrough(name, report.path, target, owner)
+		}
 		return w.join(name, report.path, target)
 	}
 	var added struct {
@@ -298,7 +308,18 @@ func (w *wizard) reviewRequest(name string, r request) error {
 	}
 	// Revalidate the exact request under the daemon's lock. An older daemon
 	// will reject this internal command instead of approving by ID alone.
-	b, code := forward(w.home, []string{"setup-decision", name, r.ID}, options{"key": r.Key, "device": r.Name, "role": role})
+	var b []byte
+	var code int
+	if w.running() {
+		b, code = forward(w.home, []string{"setup-decision", name, r.ID}, options{"key": r.Key, "device": r.Name, "role": role})
+	} else {
+		app, e := openApp(w.home)
+		if e != nil {
+			return e
+		}
+		defer app.close()
+		b, code = app.command([]string{"setup-decision", name, r.ID}, options{"key": r.Key, "device": r.Name, "role": role})
+	}
 	if code != 0 {
 		var msg struct{ Error string }
 		_ = json.Unmarshal(b, &msg)
