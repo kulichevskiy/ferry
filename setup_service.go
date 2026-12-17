@@ -5,31 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"runtime"
+
 	"time"
 )
 
 // Prompt explicitly because installation persists across sessions. A service
 // error must never fall back to overwriting an existing installation.
 func (w *wizard) autostart() (bool, error) {
-	if runtime.GOOS == "windows" {
-		w.info("Use ferry help service for Windows service account permissions.")
-		return false, nil
-	}
 	if loopback() {
 		return false, nil
 	}
-	yes, e := w.confirm("Install and start the Ferry user service at login?")
-	if e != nil || !yes {
-		return false, e
-	}
-	if e = service(w.home, []string{"install"}); e != nil {
-		return false, fmt.Errorf("service install failed: %w. Check ferry help service before retrying", e)
-	}
-	if e = service(w.home, []string{"start"}); e != nil {
-		return false, fmt.Errorf("service installed but startup failed: %w. See ferry help service", e)
-	}
-	return true, nil
+	return w.offerService()
 }
 
 func (w *wizard) checkListener() error {

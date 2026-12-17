@@ -12,3 +12,5 @@ T01 integrated in ecc77d5. T02 covers the release installer, both READMEs, help,
 - Verified links, installer hash and shell syntax. The package helper built five targets and a source archive with a disposable signature. Checked all ZIPs, signature, installation and CLI help. The final installer hint and digest were then updated and verified separately.
 
 [Local review](review.md) precedes publication. Next gates are a draft PR, remote review, three-platform CI and an expected-head merge. Use the PR and release records for final remote receipts.
+
+[PR 4](https://github.com/kulichevskiy/ferry/pull/4) reviewed 9d1ac21. Codex found a second installation attempt after joining on a previously configured device. Corrected the service prompt and matching logic. Verified snapshot b0e1ab23869578bb88a9fd4ade547900a795f1567866ee4ad33ccfb69822ccd5 (git hash-object of service_unix.go, service_unix_test.go, service_windows.go and setup_service.go piped through shasum -a256). Reran the Basic checks above including the new test with substitute service managers on macOS and Linux, the race suite in Linux and both terminal exercises. Request fresh review and CI before merge.

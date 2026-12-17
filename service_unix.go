@@ -14,28 +14,24 @@ import (
 	"strings"
 )
 
-func service(home string, argv []string) error {
-	if len(argv) != 1 {
-		return errors.New("service install | start | stop | uninstall")
-	}
-	act := argv[0]
+func serviceDefinition(home, act string) (string, string, *exec.Cmd, error) {
 	user, e := os.UserHomeDir()
 	if e != nil {
-		return e
+		return "", "", nil, e
 	}
 	bin, e := os.Executable()
 	if e != nil {
-		return e
+		return "", "", nil, e
 	}
 	home, e = filepath.Abs(home)
 	if e != nil {
-		return e
+		return "", "", nil, e
 	}
 	if _, e = os.Stat(filepath.Join(home, "config.yaml")); e != nil {
-		return e
+		return "", "", nil, e
 	}
 	if strings.ContainsAny(bin+home, "\n\r") {
-		return errors.New("invalid service path")
+		return "", "", nil, errors.New("invalid service path")
 	}
 	var file, body string
 	var cmd *exec.Cmd
@@ -71,7 +67,47 @@ func service(home string, argv []string) error {
 			cmd = exec.Command("systemctl", "--user", "disable", "--now", "ferry.service")
 		}
 	default:
-		return errors.New("unsupported OS")
+		return "", "", nil, errors.New("unsupported OS")
+	}
+	return file, body, cmd, nil
+}
+
+// Only offer to start an existing definition when both its state directory
+// and executable still match this installation. Preserve custom units.
+func existingService(home string) (bool, error) {
+	file, expected, _, err := serviceDefinition(home, "start")
+	if err != nil {
+		return false, err
+	}
+	st, err := os.Lstat(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	mismatch := errors.New("a different Ferry service is installed. Check its executable and FERRY_HOME with ferry help service")
+	if !st.Mode().IsRegular() || st.Size() != int64(len(expected)) {
+		return false, mismatch
+	}
+	actual, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	if string(actual) != expected {
+		return false, mismatch
+	}
+	return true, nil
+}
+
+func service(home string, argv []string) error {
+	if len(argv) != 1 {
+		return errors.New("service install | start | stop | uninstall")
+	}
+	act := argv[0]
+	file, body, cmd, e := serviceDefinition(home, act)
+	if e != nil {
+		return e
 	}
 	if act == "install" {
 		if e = os.MkdirAll(filepath.Dir(file), 0700); e != nil {
@@ -94,4 +130,31 @@ func service(home string, argv []string) error {
 		return os.Remove(file)
 	}
 	return nil
+}
+
+func (w *wizard) offerService() (bool, error) {
+	installed, e := existingService(w.home)
+	if e != nil {
+		w.warn(e.Error())
+		return false, nil
+	}
+	prompt := "Install and start the Ferry user service at login?"
+	if installed {
+		prompt = "Start the existing Ferry service for this device?"
+	}
+	yes, e := w.confirm(prompt)
+	if e != nil || !yes {
+		return false, e
+	}
+	if installed {
+		if match, err := existingService(w.home); err != nil || !match {
+			return false, errors.New("service changed during setup. Review it before starting")
+		}
+	} else if e = service(w.home, []string{"install"}); e != nil {
+		return false, fmt.Errorf("service install failed: %w. Check ferry help service before retrying", e)
+	}
+	if e = service(w.home, []string{"start"}); e != nil {
+		return false, fmt.Errorf("service installed but startup failed: %w. See ferry help service", e)
+	}
+	return true, nil
 }

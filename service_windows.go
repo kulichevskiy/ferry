@@ -86,3 +86,9 @@ func service(home string, argv []string) error {
 	}
 	return errors.New("unknown operation")
 }
+
+// Windows services use a separate account and require manual ACL setup.
+func (w *wizard) offerService() (bool, error) {
+	w.info("Use ferry help service for Windows service account permissions.")
+	return false, nil
+}
