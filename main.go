@@ -105,6 +105,9 @@ func showFolder(v result) {
 	}
 }
 func main() {
+	if interactiveInit(os.Args[1:]) {
+		os.Exit(startWizard(os.Getenv("FERRY_HOME")))
+	}
 	out, code := runCLI(os.Getenv("FERRY_HOME"), os.Args[1:])
 	if slices.Contains(os.Args, "--json") {
 		fmt.Println(string(out))
@@ -158,12 +161,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if opt["--dry-run"] != "" && opt["--apply-plan"] != "" || opt["--require"] != "" && opt["--all"] != "" {
 		return response(nil, 2, errors.New("incompatible options"))
 	}
-	if home == "" {
-		dir, err := os.UserHomeDir()
-		if err != nil {
-			return response(nil, 1, err)
-		}
-		home = filepath.Join(dir, ".ferry")
+	home, e = stateHome(home)
+	if e != nil {
+		return response(nil, 1, e)
 	}
 	if _, specified := opt["--transport"]; specified && pos[0] != "init" {
 		return response(nil, 2, errors.New("--transport is set at init or in config.yaml"))
@@ -315,6 +315,11 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 		arg = filepath.ToSlash(args[1])
 	}
 	switch action {
+	case "setup-decision":
+		if len(args) != 2 {
+			return nil, 2, errors.New("invalid request")
+		}
+		return a.setupDecision(name, arg, opt)
 	case "status":
 		return a.status(name, g), 0, nil
 	case "sync":
@@ -410,5 +415,5 @@ func (a *app) status(name string, g *group) result {
 		}
 		slices.Sort(inbound)
 	}
-	return result{"transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
+	return result{"initial": g.Initial, "transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
 }

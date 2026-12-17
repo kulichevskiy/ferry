@@ -46,6 +46,9 @@ func (a *app) enroll(l link, f frame) error {
 	if _, ok := g.Policy.Members[l.key]; ok {
 		return l.send(frame{Kind: "approved", Policy: &g.Policy})
 	}
+	if g.Rejected[l.key] == f.Request {
+		return denied
+	}
 	host, _, _ := net.SplitHostPort(l.RemoteAddr().String())
 	port := fmt.Sprint(a.cfg.Port)
 	if _, p, e := net.SplitHostPort(f.Address); e == nil {
@@ -109,6 +112,9 @@ func (a *app) requestAccess(ctx context.Context, name string) error {
 	return a.save(name)
 }
 func (a *app) join(name, p, owner string) (result, int, error) {
+	return a.joinPinned(name, p, owner, "")
+}
+func (a *app) joinPinned(name, p, owner, pin string) (result, int, error) {
 	if owner == "" || p == "" || a.groups[name] != nil || !portable(name) || strings.Contains(name, "/") {
 		return nil, 2, errors.New("join NEW_GROUP PATH --owner HOST")
 	}
@@ -122,6 +128,7 @@ func (a *app) join(name, p, owner string) (result, int, error) {
 		return nil, 1, e
 	}
 	g := newGroup(path)
+	g.OwnerKey = pin
 	g.Initial = true
 	if a.ssh() {
 		g.SSH = &sshRoute{Target: owner}
@@ -130,13 +137,21 @@ func (a *app) join(name, p, owner string) (result, int, error) {
 	}
 	g.JoinID = random()
 	a.groups[name] = g
-	if e = a.save(name); e != nil {
-		return nil, 1, e
+	// A wizard has already reached and verified this owner. Persist only
+	// after a reply, so a typo in the group name does not reserve the path.
+	if pin == "" {
+		if e = a.save(name); e != nil {
+			return nil, 1, e
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out := result{"request": g.JoinID}
 	if e = a.requestAccess(ctx, name); e != nil {
+		if pin != "" {
+			delete(a.groups, name)
+			return nil, 1, e
+		}
 		if errors.Is(e, denied) {
 			return nil, 6, e
 		}

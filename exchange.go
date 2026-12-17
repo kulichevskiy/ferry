@@ -90,7 +90,7 @@ func (a *app) validate(name string, f frame) ([]string, error) {
 }
 func (a *app) sendFiles(l link, need []string, offered frame) error {
 	allowed := liveHashes(offered.Revisions)
-	for _, h := range need {
+	for i, h := range need {
 		if !allowed[h] {
 			return denied
 		}
@@ -110,11 +110,14 @@ func (a *app) sendFiles(l link, need []string, offered frame) error {
 		if e != nil {
 			return e
 		}
+		if a.progress != nil {
+			a.progress("Uploading", i+1, len(need))
+		}
 	}
 	return nil
 }
 func (a *app) receiveFiles(l link, ids []string) error {
-	for _, h := range ids {
+	for i, h := range ids {
 		var n int64
 		if e := binary.Read(l, binary.BigEndian, &n); e != nil {
 			return e
@@ -128,6 +131,9 @@ func (a *app) receiveFiles(l link, ids []string) error {
 		}
 		if r.N != 0 {
 			return io.ErrUnexpectedEOF
+		}
+		if a.progress != nil {
+			a.progress("Downloading", i+1, len(ids))
 		}
 	}
 	return nil
@@ -287,6 +293,8 @@ func (a *app) plan(name string, files map[string]entry, theirs frame) result {
 	g := a.groups[name]
 	remote := map[string]string{}
 	conflicts, send, receive, backup, skip := 0, 0, 0, 0, 0
+	removals := 0
+	var uploading uint64
 	for _, ids := range tips(theirs.Revisions) {
 		for _, id := range ids {
 			r := theirs.Revisions[id]
@@ -302,12 +310,20 @@ func (a *app) plan(name string, files map[string]entry, theirs frame) result {
 		}
 		if !g.writable(a.key) {
 			backup++
+			if remote[p] == "" {
+				removals++
+			}
 			continue
 		}
 		if remote[p] != "" {
 			conflicts++
 		}
 		send++
+		if a.reviewing == name {
+			if st, e := os.Stat(a.object(f.Hash)); e == nil {
+				uploading += uint64(st.Size())
+			}
+		}
 	}
 	for p, h := range remote {
 		if files[p].Hash != h {
@@ -315,7 +331,11 @@ func (a *app) plan(name string, files map[string]entry, theirs frame) result {
 		}
 	}
 	id := hash(encode([]any{name, files, g.Policy, theirs.Revisions}))[:20]
-	return result{"plan": id, "conflicts": conflicts, "send": send, "receive": receive, "backup": backup, "unchanged": skip}
+	out := result{"plan": id, "conflicts": conflicts, "send": send, "receive": receive, "backup": backup, "unchanged": skip}
+	if a.reviewing == name {
+		out["removals"], out["uploadBytes"] = removals, uploading
+	}
+	return out
 }
 
 type transfer struct {
@@ -369,7 +389,7 @@ func (a *app) exchange(ctx context.Context, name, key string, opt options) (tran
 			return t, e
 		}
 		plan := a.plan(name, files, theirs)
-		if opt["--dry-run"] != "" || len(files) > 0 && opt["--apply-plan"] != plan["plan"] {
+		if opt["--dry-run"] != "" || (len(files) > 0 || opt["--apply-plan"] != "") && opt["--apply-plan"] != plan["plan"] {
 			t.plan = plan
 			return t, l.send(frame{Kind: "preview"})
 		}

@@ -18,8 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"tailscale.com/client/local"
 )
 
 const protocol = "ferry/1"
@@ -33,13 +31,17 @@ type network struct {
 }
 
 func (a *app) inspect(ctx context.Context) (network, error) {
-	var c local.Client
 	n := network{Peers: map[string]string{}}
 	if a.ssh() || loopback() {
 		n.IP = "127.0.0.1"
 		return n, nil
 	}
-	s, e := c.Status(ctx)
+	return a.tailnet(ctx)
+}
+
+func (a *app) tailnet(ctx context.Context) (network, error) {
+	n := network{Peers: map[string]string{}}
+	s, e := a.tailscale.Status(ctx)
 	if e != nil {
 		return n, fmt.Errorf("Tailscale unavailable: %w", e)
 	}
@@ -246,8 +248,7 @@ func (a *app) accept(ctx context.Context, raw net.Conn) {
 			return
 		}
 	} else if !loopback() {
-		var c local.Client
-		who, e := c.WhoIs(ctx, raw.RemoteAddr().String())
+		who, e := a.tailscale.WhoIs(ctx, raw.RemoteAddr().String())
 		if e != nil || who.Node == nil {
 			return
 		}
