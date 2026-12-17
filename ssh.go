@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -119,6 +120,10 @@ func (a *app) dialSSH(ctx context.Context, target string) (net.Conn, error) {
 	args = append(args, "-W", forward, "--", dest)
 	child, stop := context.WithCancel(ctx)
 	cmd := exec.CommandContext(child, "ssh", args...)
+	if loopback() {
+		// Show OpenSSH diagnostics for the isolated test server only.
+		cmd.Stderr = os.Stderr
+	}
 	cmd.WaitDelay = time.Second
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

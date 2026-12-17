@@ -12,7 +12,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -63,6 +65,18 @@ func testSSH(t *testing.T, dest string) (string, string) {
 		t.Skip("OpenSSH client unavailable")
 	}
 	dir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		// File mode 0600 does not restrict inherited Windows permissions.
+		// Limit the temporary directory before writing the SSH identity.
+		current, err := user.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant := "*" + current.Uid + ":(OI)(CI)F"
+		if out, err := exec.Command("icacls.exe", dir, "/inheritance:r", "/grant:r", grant).CombinedOutput(); err != nil {
+			t.Fatalf("restrict temporary SSH directory: %v: %s", err, out)
+		}
+	}
 	write := func(name string, data []byte) string {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, data, 0600); err != nil {
