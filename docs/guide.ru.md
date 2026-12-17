@@ -29,9 +29,23 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
 
 Проверьте `apt-cache policy ferry`. В списке должен быть адрес `https://kulichevskiy.github.io/ferry`. Затем выполните `ferry version --json`. Отпечаток ключа APT — `ABEB785281474B2CD0BAA40178D9E67D1F74369E`. Для независимой сверки перед установкой выделите блок публичного ключа из файла источника и проверьте его через `gpg --show-keys --fingerprint`. Если APT сообщает об ошибке подписи, остановитесь.
 
-### Первый запуск
+<a id="wizard"></a>
+### Настройка через мастер
 
-Запускайте Ferry от имени владельца файлов. Пакет устанавливает только CLI. Сверьте версии и протокол `ferry/1`. Выберите [SSH](#ssh) или [Tailscale](#connect). Все команды покажет `ferry help`. Обновление пакетов может занять время после выхода релиза. Для фиксированной версии используйте прямую загрузку ниже.
+Выполните `ferry version --json` на обеих машинах. Нужна одинаковая версия начиная с v0.2.0 и протокол `ferry/1`. Запускайте мастер от имени владельца файлов. Для SSH заранее [проверьте ключ сервера, вход без пароля и проброс TCP](#ssh). Для Tailscale [подключите обе машины к сети](#connect).
+
+```sh
+ferry init
+```
+
+1. **Владелец группы**. Оставьте имя компьютера или укажите уникальное имя. Введите путь к папке. Tab дополняет путь. Если папки нет, подтвердите её создание. Ferry посчитает файлы и подпапки, проверит чтение, создаст и удалит тестовый файл в корне. Исправьте ошибки доступа. Итоговое число файлов зависит от правил исключения группы.
+2. Стрелками и Enter выберите **Start a new sync**, затем SSH или Tailscale и имя группы. Если другого компьютера ещё нет, **Set up later** сохранит черновик. Продолжить можно через `ferry init`. Сделайте отдельную резервную копию непустой папки.
+3. На Mac и Linux можно включить запуск при входе или оставить терминал владельца открытым. При включённой службе дождитесь заявки в мастере или вернитесь через `ferry init` → **Connect a device**. Сохраните публичный ключ владельца для сверки. В Windows оставьте терминал открытым и [настройте службу отдельно](#background-service).
+4. **Вторая машина**. Перед присоединением остановите на ней службу Ferry, если она работает. Запустите `ferry init`, выберите местную папку и **Join an existing sync**. Укажите тот же способ подключения, SSH-псевдоним или адрес Tailscale владельца и имя группы с первого компьютера.
+5. Сверьте полный ключ владельца по доверенному каналу. На первом компьютере сравните ID заявки, имя и полный публичный ключ второй машины. При совпадении разрешите чтение или чтение и запись. Если сомневаетесь, оставьте заявку на рассмотрении или отклоните.
+6. На второй машине проверьте план передачи, конфликты, резервные копии и удаления. В режиме «только чтение» локальные файлы могут быть заменены или удалены. Подтвердите обмен. Если откажетесь или прервёте настройку, группа останется на паузе. Повторите `ferry init` для нового просмотра. Выполните `ferry status` и [проверьте обмен в обе стороны](#verify).
+
+При повторном запуске сохраняются ключ устройства и способ подключения. Для постоянного обмена запустите `ferry run` или [включите службу](#background-service). Перезапускайте её после обновления бинарника. Если компьютер уже использует другой способ подключения, изучите [переход на SSH](#ssh). Справка для скриптов доступна через `ferry help init`. Ручные команды ниже позволяют пройти тот же путь без мастера.
 
 <a id="direct"></a>
 ### Прямая загрузка для macOS и Linux
@@ -46,8 +60,8 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
   trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
   cd "$work"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.1.2/install.sh -o install.sh
-  hash=49b776cf48b506d6b4befcbcad13ffd5a0acf38b623325be19b972f9aeeea8db
+    https://github.com/kulichevskiy/ferry/releases/download/v0.2.0/install.sh -o install.sh
+  hash=e14c4d1ee1aa252e53af81261fe75c4a60aaf57c9cbcb1bf7c5a7a07cf49642d
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -57,7 +71,7 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
 )
 ```
 
-Продолжайте только после успешной установки. Ожидаемые версия и протокол — `v0.1.2` и `ferry/1`. Установщик оставляет службы и настройки оболочки без изменений. Если нужно, добавьте первую строку в профиль оболочки для новых терминалов.
+Продолжайте только после успешной установки. Ожидаемые версия и протокол — `v0.2.0` и `ferry/1`. Установщик оставляет службы и настройки оболочки без изменений. Если нужно, добавьте первую строку в профиль оболочки для новых терминалов.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -68,15 +82,15 @@ ferry help start
 
 ### Windows x64 · PowerShell
 
-Скачайте [ZIP для Windows](https://github.com/kulichevskiy/ferry/releases/download/v0.1.2/ferry-v0.1.2-windows-amd64.zip). Скопируйте значение **Windows ZIP SHA-256** из [описания релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.2). Откройте PowerShell в папке с архивом и вставьте хеш по запросу. Команды проверят архив до распаковки и настроят PATH для текущего сеанса.
+Скачайте [ZIP для Windows](https://github.com/kulichevskiy/ferry/releases/download/v0.2.0/ferry-v0.2.0-windows-amd64.zip). Скопируйте значение **Windows ZIP SHA-256** из [описания релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.2.0). Откройте PowerShell в папке с архивом и вставьте хеш по запросу. Команды проверят архив до распаковки и настроят PATH для текущего сеанса.
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $zip = "ferry-v0.1.2-windows-amd64.zip"
-  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.1.2 release page").Trim()
+  $zip = "ferry-v0.2.0-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.2.0 release page").Trim()
   if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
-  $bin = Join-Path $HOME "Ferry-v0.1.2"
+  $bin = Join-Path $HOME "Ferry-v0.2.0"
   if (Test-Path $bin) { throw "Choose a new directory" }
   Expand-Archive -LiteralPath $zip -DestinationPath $bin
   $env:Path = "$bin;$env:Path"
@@ -513,7 +527,7 @@ ferry status notes
 
 В macOS и Linux для обновления добавьте `--replace` к строке `sh install.sh` в проверенном блоке установки. Если бинарник находится в другом каталоге, укажите его через `--bin DIR`. В Windows распакуйте новую версию в отдельный каталог и проверьте, какой файл запускается.
 
-Для **офлайн-установки релиза** на macOS или Linux перенесите в один каталог `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` и ZIP своей платформы из [релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.2). Перейдите в этот каталог, сверьте SHA-256 скрипта по [инструкции выше](#install) и только при совпадении выполните `sh install.sh --from .`. Для Windows заранее сохраните доверенное значение Windows ZIP SHA-256 из описания релиза и используйте тот же блок PowerShell с локальным ZIP.
+Для **офлайн-установки релиза** на macOS или Linux перенесите в один каталог `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` и ZIP своей платформы из [релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.2.0). Перейдите в этот каталог, сверьте SHA-256 скрипта по [инструкции выше](#install) и только при совпадении выполните `sh install.sh --from .`. Для Windows заранее сохраните доверенное значение Windows ZIP SHA-256 из описания релиза и используйте тот же блок PowerShell с локальным ZIP.
 
 ### Собственные сборки
 

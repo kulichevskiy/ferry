@@ -1,5 +1,5 @@
 #!/bin/sh
-# Ferry v0.1.2 installer for macOS and Linux. Verify this script before use.
+# Ferry v0.2.0 installer for macOS and Linux. Verify this script before use.
 # Fetch only signed builds. No changes to services, shell profiles or folders.
 set -eu
 
@@ -15,7 +15,7 @@ fetch() {
 }
 
 main() {
-    version=v0.1.2
+    version=v0.2.0
     source="https://github.com/kulichevskiy/ferry/releases/download/$version"
     directory="$HOME/.local/bin"
     replace=no
@@ -26,7 +26,7 @@ main() {
             --replace) replace=yes; shift ;;
             --help|-h)
                 echo 'Usage: sh install.sh [--bin DIR] [--from HTTPS_URL_OR_DIR] [--replace]'
-                echo 'Installs Ferry v0.1.2 in ~/.local/bin. Stop Ferry before replacing it.'
+                echo 'Installs Ferry v0.2.0 in ~/.local/bin. Stop Ferry before replacing it.'
                 exit 0 ;;
             *) fail "Unknown option: $1" ;;
         esac
@@ -80,8 +80,8 @@ main() {
     stage=
     printf 'Installed %s\n' "$target"
     case ":$PATH:" in
-        *":$directory:"*) echo 'Next: ferry help start' ;;
-        *) printf 'Next: "%s" help start\n' "$target" ;;
+        *":$directory:"*) echo 'Next: ferry init' ;;
+        *) printf 'Next: "%s" init\n' "$target" ;;
     esac
 }
 main "$@"

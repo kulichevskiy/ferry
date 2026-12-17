@@ -29,9 +29,23 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
 
 Check `apt-cache policy ferry` for `https://kulichevskiy.github.io/ferry` and run `ferry version --json`. The APT key fingerprint is `ABEB785281474B2CD0BAA40178D9E67D1F74369E`. Users who verify it separately can inspect the key block in the source file with `gpg --show-keys --fingerprint` before granting system access. Stop if APT reports a signature error.
 
-### Start syncing
+<a id="wizard"></a>
+### Guided setup
 
-Run Ferry as the user who owns the files. Packages only install the CLI. Check for protocol `ferry/1` and matching versions. Continue with [SSH](#ssh) or [Tailscale](#connect). See `ferry help` for commands. Packages can lag a new release. For a pinned version, use the direct downloads below.
+Run `ferry version --json` on both devices. Use matching releases from v0.2.0 onward and protocol `ferry/1`. Run the wizard as the user who owns the files. SSH needs a [trusted host key, noninteractive login and forwarding](#ssh). For Tailscale, [connect both devices](#connect) first.
+
+```sh
+ferry init
+```
+
+1. **Owner**. Accept the hostname or enter a unique name. Type a local path. Tab completes folder names. Confirm creation if needed. Ferry counts files and subfolders, checks reads and creates and removes a small test file in the root. Resolve access errors before continuing. The final count depends on the group’s ignore rules.
+2. Use the arrows and Enter to **start a new sync**. Choose SSH or Tailscale and confirm a group name. **Set up later** saves a local draft without sharing files. Return with `ferry init`. Back up any existing files independently.
+3. On macOS and Linux, opt into a login service or leave the owner terminal open. If using a service, choose to wait for a request or return with `ferry init` → **Connect a device**. Record the owner's public key. Windows users can run in the foreground and [configure a service separately](#background-service).
+4. **Second device**. Stop its local Ferry service before joining. Run `ferry init`, choose a local folder and **join an existing sync**. Choose the same transport, enter the owner's SSH alias or Tailscale host and supply the owner's group name.
+5. Check the full owner key against the owner terminal over a trusted channel. On the owner, compare the request ID, device name and full key with the second device. Grant read-only or read-write access only if everything matches. If unsure, leave the request pending or reject it.
+6. Review uploads, downloads, backups, conflicts and removals on the second device. Read-only access can replace or remove local files. Confirm the plan to start. Declining leaves the join paused. Run `ferry init` to review again after an interruption or a plan change. Use `ferry status` and [verify both directions](#verify).
+
+A repeat run keeps the device key and transport. Use `ferry run` for foreground sync or [manage your existing service](#background-service). Restart a service after upgrading its binary. If a previously working setup uses another transport, review [the migration steps](#ssh) first. See `ferry help init` for scripted use. The manual commands below are an alternative to the wizard.
 
 <a id="direct"></a>
 ### Direct download for macOS and Linux
@@ -46,8 +60,8 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
   trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
   cd "$work"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.1.2/install.sh -o install.sh
-  hash=49b776cf48b506d6b4befcbcad13ffd5a0acf38b623325be19b972f9aeeea8db
+    https://github.com/kulichevskiy/ferry/releases/download/v0.2.0/install.sh -o install.sh
+  hash=e14c4d1ee1aa252e53af81261fe75c4a60aaf57c9cbcb1bf7c5a7a07cf49642d
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -57,7 +71,7 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
 )
 ```
 
-Continue only after a successful install. Expect `v0.1.2` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
+Continue only after a successful install. Expect `v0.2.0` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -68,15 +82,15 @@ ferry help start
 
 ### Windows x64 · PowerShell
 
-Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.1.2/ferry-v0.1.2-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.2). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
+Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.2.0/ferry-v0.2.0-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.2.0). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $zip = "ferry-v0.1.2-windows-amd64.zip"
-  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.1.2 release page").Trim()
+  $zip = "ferry-v0.2.0-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.2.0 release page").Trim()
   if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
-  $bin = Join-Path $HOME "Ferry-v0.1.2"
+  $bin = Join-Path $HOME "Ferry-v0.2.0"
   if (Test-Path $bin) { throw "Choose a new directory" }
   Expand-Archive -LiteralPath $zip -DestinationPath $bin
   $env:Path = "$bin;$env:Path"
@@ -513,7 +527,7 @@ Restart `ferry run` or `ferry service start`. Check `ferry version --json`, `fer
 
 On macOS and Linux, add `--replace` to the `sh install.sh` line in the verified installation block for an upgrade. For a custom location also pass `--bin DIR`. On Windows extract into a fresh directory and check which executable runs.
 
-For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.2) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
+For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.2.0) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
 
 ### Custom builds
 

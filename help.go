@@ -65,6 +65,7 @@ var helpPages = map[string]string{
 	"": `Ferry · Sync folders between computers over Tailscale or SSH
 
 Start here
+  ferry init            Set up a folder interactively in a terminal
   ferry help start      Connect two computers step by step
   ferry help devices    Add a computer or remove its access
   ferry help folders    Share another folder
@@ -97,6 +98,12 @@ before init. Add --json to read the same text from the help field.`,
 
 	"start": `Connect two computers
 
+Run ferry init in a terminal on each computer for guided setup. Start
+on the owner, choose a local folder and keep the owner online. On the
+other device, join the same group. Compare both keys, review access
+and confirm the first exchange. See ferry help init for details.
+
+Manual setup
 Use Tailscale on both devices and allow TCP 7417 between them. For SSH,
 read ferry help ssh first and add --transport ssh to both init commands.
 Run init only once per device. For an existing group, see ferry help devices.
@@ -178,7 +185,20 @@ on the initiating device. This affects all groups in one FERRY_HOME.`,
 
 	"init": `ferry init [--name NAME] [--port PORT] [--transport tailscale|ssh]
 
-Create this device's identity and config once. The name defaults to the
+With no options in a terminal, choose a device name and a local folder.
+Use Tab to complete paths, arrows to select and Enter to accept a default.
+Review the file count and permissions. Start a new group or join one
+over SSH or Tailscale. Set up later saves a private draft on a new owner.
+
+Keep the owner online. Compare both public keys and the request ID before
+granting access. Back up existing files and review the first sync plan.
+Run ferry init again to add a folder, review access or finish an interrupted
+join. Stop the joining device's service during the first sync review.
+Existing devices keep their identity and transport. See ferry help service
+for background sync.
+
+With flags, --json or redirected input or output, init creates only the
+device identity and config once, without prompts. The name defaults to the
 hostname and must be unique within each group. The default transport is
 Tailscale on TCP 7417. Use ferry help ssh for SSH prerequisites.
 
