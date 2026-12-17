@@ -7,69 +7,62 @@
 <a id="install"></a>
 ## Установка
 
-### Что понадобится
-
-**Выберите транспорт.** Для [SSH](#ssh) пропустите пункты 1 и 2 и команды Tailscale ниже. Установите Ferry на обе машины, проверьте наличие `--transport` в `ferry help` и перейдите к разделу про SSH. Для стандартного режима Tailscale выполните все шаги.
-
-1. Установите [Tailscale](https://tailscale.com/download) на обе машины, войдите и проверьте, что они видят друг друга. Оставьте локальную службу Tailscale включённой. Ferry обращается к её локальному API. Для диагностики пригодится [CLI Tailscale](https://tailscale.com/docs/reference/tailscale-cli).
-2. Разрешите TCP **7417** между нужными устройствами в обе стороны в правилах tailnet и локальных файрволах. Оставьте порт закрытым для интернета. Проброс порта на роутере не требуется. Если выбрали другой порт, используйте его на обеих машинах.
-3. Для установки через Go поставьте [Go 1.25.1 или новее](https://go.dev/doc/install). Проверьте запас диска для рабочей копии, локального хранилища содержимого и истории. Готовому бинарнику Go не нужен.
-
-Выполните на каждой машине. Замените `PEER_HOST` на имя или IP второй машины в Tailscale. Ping проверяет сетевую доступность. Работу порта Ferry проверим обменом файлами.
-
-```sh
-tailscale status
-tailscale ip -4
-tailscale ping PEER_HOST
-go version
-```
+Установите [Ferry v0.1.1](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1) на каждый компьютер от имени пользователя, который будет запускать программу. Для готовых сборок не нужны Go, Git и аккаунт GitHub. Оставьте место для файлов, истории и локального хранилища. Если Ferry уже установлен, проверьте `ferry version --json` и прочитайте [как обновиться](#update).
 
 ### macOS и Linux
 
-Команды одинаковы для Apple Silicon, Intel Mac и Linux. [Go install](https://go.dev/ref/mod#go-install) собирает программу для текущего компьютера. Выполняйте от имени пользователя, которому принадлежат файлы.
+Команды одинаковы для Apple Silicon, Intel Mac и Linux на x86-64 или ARM64. Понадобятся `curl`, `unzip`, `ssh-keygen -Y verify` и одна из утилит `shasum` или `sha256sum`. Перед запуском скрипта команды ниже сверяют его SHA-256. Установщик проверяет подпись OpenSSH у `SHA256SUMS` и контрольную сумму архива для вашей платформы.
 
 ```sh
-mkdir -p "$HOME/.local/bin"
-GOBIN="$HOME/.local/bin" go install -trimpath github.com/kulichevskiy/ferry@latest
+(
+  set -eu
+  work=$(mktemp -d "${TMPDIR:-/tmp}/ferry-install.XXXXXXXX")
+  trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
+  cd "$work"
+  curl -q --proto '=https' --proto-redir '=https' -fsSL \
+    https://github.com/kulichevskiy/ferry/releases/download/v0.1.1/install.sh -o install.sh
+  hash=51d4925d8d406dc04180cc2aec812beb80a75fbed5b729dad6caa3d1e1b57339
+  if command -v sha256sum >/dev/null; then
+    printf '%s  install.sh\n' "$hash" | sha256sum -c -
+  else
+    printf '%s  install.sh\n' "$hash" | shasum -a 256 -c -
+  fi
+  sh install.sh
+)
+```
+
+Продолжайте только после успешной установки. Ожидаемые версия и протокол — `v0.1.1` и `ferry/1`. Установщик оставляет службы и настройки оболочки без изменений. Если нужно, добавьте первую строку в профиль оболочки для новых терминалов.
+
+```sh
 export PATH="$HOME/.local/bin:$PATH"
 command -v ferry
 ferry version --json
-go version -m "$(command -v ferry)"
+ferry help start
 ```
 
-Чтобы команда была доступна в новых терминалах, при необходимости один раз добавьте строку `export PATH=…` из примера в `~/.zshrc` для zsh или в `~/.bashrc` для bash. Для установки одной версии на всех машинах замените `@latest` на `@COMMIT_HASH` с полным хешем коммита. Текущую ветку разработки можно указать как `@main`. Сборка из исходников может показать `version: dev` и протокол `ferry/1`. Версию модуля и ревизию смотрите через `go version -m`.
+### Windows x64 · PowerShell
 
-### Windows PowerShell
+Скачайте [ZIP для Windows](https://github.com/kulichevskiy/ferry/releases/download/v0.1.1/ferry-v0.1.1-windows-amd64.zip). Скопируйте значение **Windows ZIP SHA-256** из [описания релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1). Откройте PowerShell в папке с архивом и вставьте хеш по запросу. Команды проверят архив до распаковки и настроят PATH для текущего сеанса.
 
 ```powershell
-$bin = Join-Path $HOME ".local\bin"
-New-Item -ItemType Directory -Force -Path $bin | Out-Null
-$env:GOBIN = $bin
-go install -trimpath github.com/kulichevskiy/ferry@latest
-$env:Path = "$bin;$env:Path"
-Get-Command ferry
-ferry version --json
-go version -m "$bin\ferry.exe"
+& {
+  $ErrorActionPreference = 'Stop'
+  $zip = "ferry-v0.1.1-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.1.1 release page").Trim()
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
+  $bin = Join-Path $HOME "Ferry-v0.1.1"
+  if (Test-Path $bin) { throw "Choose a new directory" }
+  Expand-Archive -LiteralPath $zip -DestinationPath $bin
+  $env:Path = "$bin;$env:Path"
+  & "$bin\ferry.exe" version --json
+}
 ```
 
-Этот вариант меняет путь в текущей сессии. Для новых окон добавьте каталог в пользовательский PATH. Нужна современная версия Windows с поддержкой Unix-сокетов. Начните с запуска в терминале. В примерах ниже используйте пути вида `"$HOME\FerryDemo"` и проверяйте код предыдущей команды через `$LASTEXITCODE`.
+Нужна версия Windows с поддержкой Unix-сокетов. Для новых сеансов добавьте каталог установки в пользовательский PATH. Начните с ручного запуска. В следующих примерах используйте пути вида `"$HOME\FerryDemo"` и проверяйте `$LASTEXITCODE` после команд Ferry.
 
-### Сборка из исходников
+### Что дальше
 
-Можно собрать программу самостоятельно на нужной машине. Git понадобится только для получения и обновления исходников. При первой сборке Go загрузит зависимости.
-
-```sh
-git clone https://github.com/kulichevskiy/ferry.git
-cd ferry
-go mod download
-go mod verify
-mkdir -p "$HOME/.local/bin"
-go build -trimpath -o "$HOME/.local/bin/ferry" .
-export PATH="$HOME/.local/bin:$PATH"
-ferry help
-```
-
-В Windows используйте `go build -trimpath -o "$bin\ferry.exe" .` с каталогом из примера для PowerShell. Если на машине нет средств сборки, см. [офлайн-установку](#update).
+Выберите [SSH](#ssh) или [Tailscale](#connect). Для проверки на трёх машинах есть [отдельный сценарий с двумя Mac и VPS](ssh-lab.ru.md). Для [офлайн-установки](#update) подойдут файлы того же релиза. Сборка из исходников описана в [руководстве для разработчиков](../CONTRIBUTING.md#local-development).
 
 <a id="ssh"></a>
 ## Подключение по SSH без Tailscale
@@ -95,7 +88,7 @@ Host ferry-owner
 
 ### Новая пара устройств
 
-**A** · Запустите владельца и оставьте терминал открытым.
+**1. На A** запустите владельца и оставьте терминал открытым.
 
 ```sh
 ferry init --name writer --transport ssh
@@ -104,7 +97,7 @@ ferry add notes "$HOME/FerryDemo" --profile obsidian-agent
 ferry run
 ```
 
-**B** · Запросите доступ с пустой тестовой папкой. Сравните `owner_key` с `identity.key` на A. Если заявка в очереди, после восстановления SSH повторите её через `ferry sync notes --dry-run --json`.
+**2. На B** запросите доступ с пустой тестовой папкой. Сравните `owner_key` с `identity.key` на A. Если заявка в очереди, восстановите SSH, повторите отправку через `ferry sync notes --dry-run --json` и сверьте ключ в `ferry peers --json` с ключом A до одобрения.
 
 ```sh
 ferry init --name worker --transport ssh
@@ -112,24 +105,30 @@ ferry identity --json
 ferry join notes "$HOME/NotesCopy" --owner ferry-owner --json
 ```
 
-**A** · Во втором терминале по доверенному каналу сверьте ID заявки, имя и полный `Key` с данными B. Поле `Address` пустое, потому что подключение приходит от локального SSH-сервера. Одобрите только проверенную заявку. Для читателя замените флаг на `--read-only`.
+**3. На A** откройте второй терминал. По доверенному каналу сверьте ID заявки, имя и полный `Key` с данными B. Поле `Address` пустое, потому что подключение приходит от локального SSH-сервера. Одобрите только проверенную заявку. Для читателя замените флаг на `--read-only`.
 
 ```sh
 ferry requests --json
 ferry approve notes REQUEST_ID --read-write
 ```
 
-**B** · Перед обменом изучите план. Для существующей папки сохраните обе резервные копии и используйте [инструкцию для непустой папки](#connect) с `--apply-plan PLAN_ID`. Для пустой тестовой папки продолжайте так.
+**4. На B** перед обменом изучите план. Для существующей папки сохраните обе резервные копии и используйте [инструкцию для непустой папки](#connect) с `--apply-plan PLAN_ID`. Для пустой тестовой папки продолжайте так.
 
 ```sh
 ferry sync notes --dry-run --json
+ferry status notes --json
+```
+
+Сверьте `id` группы с выводом `ferry status notes --json` на A. Если всё совпало и план ожидаемый, запустите обмен и оставьте терминал открытым.
+
+```sh
 ferry sync notes --require writer --timeout 5m --json
 ferry run
 ```
 
 Выполните `ferry doctor --json` на обеих машинах. Ожидаются `"transport":"ssh"` и локальный адрес вида `"listening":"127.0.0.1:7417"`. Поле `loopback` показывает специальный тестовый режим независимо от адреса SSH. Команда `ferry peers --json` опрашивает только известные локально SSH-адреса.
 
-**Проверяйте доставку с B** командой `ferry sync notes --require writer --timeout 30s --json` после изменений на любой машине. Наблюдатель B автоматически отправляет локальные правки и примерно каждые 30 секунд проверяет изменения на A. Без обратного маршрута на A устройство `worker` попадёт в `inbound_only`. Если A не может сама подключиться ни к одному участнику, её `sync` вернёт код 3. При [проверке файлов](#verify) запускайте одну и ту же команду с B для обоих направлений.
+**5. Проверяйте доставку с B** командой `ferry sync notes --require writer --timeout 30s --json` после изменений на любой машине. Наблюдатель B автоматически отправляет локальные правки и примерно каждые 30 секунд проверяет изменения на A. Без обратного маршрута на A устройство `worker` попадёт в `inbound_only`. Если A не может сама подключиться ни к одному участнику, её `sync` вернёт код 3. При [проверке файлов](#verify) запускайте одну и ту же команду с B для обоих направлений.
 
 ### Существующие группы и дополнительные подключения
 
@@ -145,6 +144,16 @@ ssh_peers:
 
 <a id="connect"></a>
 ## Соединяем две машины через Tailscale
+
+Установите [Tailscale](https://tailscale.com/download) на обе машины, войдите и проверьте, что они видят друг друга. Оставьте локальную службу Tailscale включённой. Ferry обращается к её локальному API. Для диагностики пригодится [CLI Tailscale](https://tailscale.com/docs/reference/tailscale-cli). Разрешите TCP **7417** между нужными устройствами в обе стороны в правилах tailnet и локальных файрволах. Оставьте порт закрытым для интернета. Проброс порта на роутере не требуется. Если выбрали другой порт, используйте его на обеих машинах.
+
+Выполните на каждой машине. Замените `PEER_HOST` на имя или IP второй машины в Tailscale. Ping проверяет сетевую доступность. Работу порта Ferry проверим обменом файлами.
+
+```sh
+tailscale status
+tailscale ip -4
+tailscale ping PEER_HOST
+```
 
 Для примера возьмём две новые папки. Подставляйте свои значения во все последующие команды. На каждой машине откройте два терминала, чтобы один можно было оставить под `ferry run`. Команды запускаются локально на указанной машине.
 
@@ -232,7 +241,7 @@ ferry run
 <a id="verify"></a>
 ## Как проверить, что всё работает
 
-Для быстрой проверки откройте второй терминал на машине с исходящими подключениями. При одностороннем доступе по SSH запускайте проверку на B. **`sync` действительно передаёт изменения.** Для просмотра состояния без запуска обмена начните со `status` и `doctor`.
+Для быстрой проверки откройте второй терминал на машине с исходящими подключениями. Если по SSH можно подключиться только к владельцу, на B замените `--all` на `--require writer`. **`sync` действительно передаёт изменения.** Для просмотра состояния без запуска обмена начните со `status` и `doctor`.
 
 ```sh
 ferry status notes
@@ -254,7 +263,6 @@ demo=$(mktemp -d ferry-test.XXXXXXXX) || exit 1
 echo "$demo"
 cp "/path/to/sample.png" "$demo/picture.png" &&
   printf '# Ferry\n\n![Example](picture.png)\n' > "$demo/hello.md"
-ferry sync notes --require worker --timeout 30s --json
 shasum -a 256 "$demo/hello.md" "$demo/picture.png"
 ```
 
@@ -263,6 +271,7 @@ shasum -a 256 "$demo/hello.md" "$demo/picture.png"
 ```sh
 cd "$HOME/NotesCopy" || exit 1
 demo="PASTE_DIRECTORY_NAME"
+ferry sync notes --require writer --timeout 30s --json
 shasum -a 256 "$demo/hello.md" "$demo/picture.png"
 ```
 
@@ -313,7 +322,7 @@ ferry service start
 ferry doctor --json
 ```
 
-Установка выполняется один раз. Дождитесь `listening` на обеих сторонах и повторите `ferry sync notes --all --timeout 30s --json`. Пока служба работает, команды CLI передаются ей через локальный сокет. Без службы доступны разовые команды, но машина не принимает входящие соединения.
+Установка выполняется один раз. Дождитесь `listening` на обеих сторонах и повторите [проверку обмена](#verify) с теми же параметрами. Пока служба работает, команды CLI передаются ей через локальный сокет. Без службы доступны разовые команды, но машина не принимает входящие соединения.
 
 | Платформа | Служба и проверка |
 | --- | --- |
@@ -468,6 +477,12 @@ ferry status notes
 ## Обновление и офлайн-установка
 
 При остановленном Ferry сделайте резервную копию папок и закрытого состояния. Запишите текущую ревизию и путь к бинарнику. После остановки службы или ручного процесса [установите](#install) выбранную сборку по тому же пути и снова запустите службу или `run`. Проверьте `ferry version --json`, `ferry doctor` и строгий обмен. Согласуйте обновления между устройствами. Формат данных и протокол могут меняться в ходе разработки.
+
+В macOS и Linux для обновления добавьте `--replace` к строке `sh install.sh` в проверенном блоке установки. Если бинарник находится в другом каталоге, укажите его через `--bin DIR`. В Windows распакуйте новую версию в отдельный каталог и проверьте, какой файл запускается.
+
+Для **офлайн-установки релиза** на macOS или Linux перенесите в один каталог `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` и ZIP своей платформы из [релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1). Перейдите в этот каталог, сверьте SHA-256 скрипта по [инструкции выше](#install) и только при совпадении выполните `sh install.sh --from .`. Для Windows заранее сохраните доверенное значение Windows ZIP SHA-256 из описания релиза и используйте тот же блок PowerShell с локальным ZIP.
+
+### Собственные сборки
 
 Для офлайн-доставки доверенный сборщик может [создать подписанные архивы](../CONTRIBUTING.md#packaging). Нужны Python 3.8+ и OpenSSH с `ssh-keygen -Y`. Выберите `darwin-arm64` (Apple Silicon), `darwin-amd64` (Intel Mac), `linux-amd64`, `linux-arm64` или `windows-amd64`. Возьмите установщик из доверенной копии исходников. Получите файл `allowed_signers` для имени `ferry` от сборщика по независимому доверенному каналу. Ключ из той же непроверенной загрузки не подтверждает её подлинность.
 

@@ -10,7 +10,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_DOCS = ('LICENSE', 'README.md', 'README.ru.md',
-               'docs/guide.md', 'docs/guide.ru.md', 'docs/agent-setup.md',
+               'docs/guide.md', 'docs/guide.ru.md', 'docs/agent-setup.md', 'docs/ssh-lab.ru.md',
                'CONTRIBUTING.md', 'SECURITY.md', 'AGENTS.md')
 TARGETS = ("darwin-arm64", "darwin-amd64", "linux-amd64", "linux-arm64", "windows-amd64")
 
@@ -58,7 +58,7 @@ def build(version, key):
                 archive.writestr('THIRD_PARTY.txt', notices(env))
         with ZipFile(out / (prefix + 'source.zip'), 'w', ZIP_DEFLATED) as archive:
             for pattern in (*PUBLIC_DOCS, '*.go', 'go.mod', 'go.sum',
-                            'scripts/package.py', 'scripts/install.py'):
+                            'scripts/package.py', 'scripts/install.py', 'scripts/install.sh'):
                 for file in sorted(ROOT.glob(pattern)):
                     archive.write(file, file.relative_to(ROOT))
         checks = out / 'SHA256SUMS'

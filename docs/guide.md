@@ -7,69 +7,62 @@
 <a id="install"></a>
 ## Install
 
-### Before you start
-
-**Choose a transport.** For [SSH](#ssh), skip steps 1 and 2 and the Tailscale commands below. Install Ferry on both devices, check `ferry help` for `--transport` and continue with the SSH instructions. For the default Tailscale mode follow all steps.
-
-1. Install [Tailscale](https://tailscale.com/download) on each computer, sign in and confirm they can see one another. Keep the local Tailscale service running. Ferry uses its local API. The [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) is useful for diagnostics.
-2. Allow TCP **7417** between the intended devices in both directions in your tailnet policy and host firewalls. Keep it private. There is no need to forward a router port. If you choose a different port, use it consistently on both hosts.
-3. For the Go installation methods, install [Go 1.25.1 or later](https://go.dev/doc/install). Check free space for the working copy, local content store and history. A built Ferry binary runs without Go.
-
-Run on each machine. Replace `PEER_HOST` with the other machine's Tailscale hostname or IP. Ping tests reachability. The actual Ferry sync below tests the application port.
-
-```sh
-tailscale status
-tailscale ip -4
-tailscale ping PEER_HOST
-go version
-```
+Install [Ferry v0.1.1](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1) on each computer as the user who will run it. The prebuilt binaries need no Go, Git or GitHub account. Leave space for the files, history and local object store. If Ferry is already installed, check `ferry version --json` and see [updates](#update) before replacing it.
 
 ### macOS and Linux
 
-Use the same commands on Apple Silicon, Intel Macs and Linux. [Go install](https://go.dev/ref/mod#go-install) builds for the computer running it. Run as the user who owns the files.
+Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. You need `curl`, `unzip`, `ssh-keygen -Y verify` and either `shasum` or `sha256sum`. The block checks the installer against the SHA-256 below before running it. The installer verifies the OpenSSH signature on `SHA256SUMS` and checks the archive for your platform.
 
 ```sh
-mkdir -p "$HOME/.local/bin"
-GOBIN="$HOME/.local/bin" go install -trimpath github.com/kulichevskiy/ferry@latest
+(
+  set -eu
+  work=$(mktemp -d "${TMPDIR:-/tmp}/ferry-install.XXXXXXXX")
+  trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
+  cd "$work"
+  curl -q --proto '=https' --proto-redir '=https' -fsSL \
+    https://github.com/kulichevskiy/ferry/releases/download/v0.1.1/install.sh -o install.sh
+  hash=51d4925d8d406dc04180cc2aec812beb80a75fbed5b729dad6caa3d1e1b57339
+  if command -v sha256sum >/dev/null; then
+    printf '%s  install.sh\n' "$hash" | sha256sum -c -
+  else
+    printf '%s  install.sh\n' "$hash" | shasum -a 256 -c -
+  fi
+  sh install.sh
+)
+```
+
+Continue only after a successful install. Expect `v0.1.1` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
+
+```sh
 export PATH="$HOME/.local/bin:$PATH"
 command -v ferry
 ferry version --json
-go version -m "$(command -v ferry)"
+ferry help start
 ```
 
-Add the `export PATH=…` line above once to `~/.zshrc` for zsh or `~/.bashrc` for bash if needed in new terminals. To pin the same build on all devices, replace `@latest` with `@COMMIT_HASH` using the actual full commit. For the current development branch use `@main`. Untagged source builds can report `version: dev` with protocol `ferry/1`. Use `go version -m` to inspect the module version and revision.
+### Windows x64 · PowerShell
 
-### Windows PowerShell
+Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.1.1/ferry-v0.1.1-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
 
 ```powershell
-$bin = Join-Path $HOME ".local\bin"
-New-Item -ItemType Directory -Force -Path $bin | Out-Null
-$env:GOBIN = $bin
-go install -trimpath github.com/kulichevskiy/ferry@latest
-$env:Path = "$bin;$env:Path"
-Get-Command ferry
-ferry version --json
-go version -m "$bin\ferry.exe"
+& {
+  $ErrorActionPreference = 'Stop'
+  $zip = "ferry-v0.1.1-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.1.1 release page").Trim()
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
+  $bin = Join-Path $HOME "Ferry-v0.1.1"
+  if (Test-Path $bin) { throw "Choose a new directory" }
+  Expand-Archive -LiteralPath $zip -DestinationPath $bin
+  $env:Path = "$bin;$env:Path"
+  & "$bin\ferry.exe" version --json
+}
 ```
 
-This sets the path for the current session. Add the directory to your user PATH for subsequent sessions. Use a recent Windows version with Unix domain sockets. Start in the foreground. In later examples use paths like `"$HOME\FerryDemo"`, and use `$LASTEXITCODE` to check the previous command.
+Use a Windows version with Unix domain sockets. Add the installation directory to your user PATH for subsequent sessions. Start in the foreground. In later examples use paths like `"$HOME\FerryDemo"` and check `$LASTEXITCODE` after native commands.
 
-### Build a checkout
+### Next steps
 
-Alternatively, clone the source once on the target machine. Git is only needed to clone or update the checkout. The Go dependencies are downloaded on the first build.
-
-```sh
-git clone https://github.com/kulichevskiy/ferry.git
-cd ferry
-go mod download
-go mod verify
-mkdir -p "$HOME/.local/bin"
-go build -trimpath -o "$HOME/.local/bin/ferry" .
-export PATH="$HOME/.local/bin:$PATH"
-ferry help
-```
-
-On Windows use `go build -trimpath -o "$bin\ferry.exe" .` with the PowerShell directory above. For machines without build tools, see [offline installation](#update).
+Choose [SSH](#ssh) or [Tailscale](#connect). For [offline installation](#update) use the same release files. To build Ferry yourself, see [development setup](../CONTRIBUTING.md#local-development).
 
 <a id="ssh"></a>
 ## Connect over SSH without Tailscale
@@ -93,9 +86,9 @@ Host ferry-owner
 
 Use `--owner ferry-owner` or `--owner sync@server.example.org`. An optional suffix such as `ferry-owner:7500` selects the **remote Ferry port**. Its default is the initiating device's configured Ferry port. Set the **SSH port** with `Port` in the OpenSSH config. Use an alias for an IPv6 address.
 
-### Create a new pair
+### Connect the first two devices
 
-**A** · Start the owner and leave the terminal open.
+**1. On A**, start the owner and leave the terminal open.
 
 ```sh
 ferry init --name writer --transport ssh
@@ -104,7 +97,7 @@ ferry add notes "$HOME/FerryDemo" --profile obsidian-agent
 ferry run
 ```
 
-**B** · Request access with an empty test folder. Compare `owner_key` with A's `identity.key`. A queued request can be retried with `ferry sync notes --dry-run --json` after repairing SSH.
+**2. On B**, request access with an empty test folder. Compare `owner_key` with A's `identity.key`. If the request was queued, restore SSH and retry with `ferry sync notes --dry-run --json`. Compare the key in `ferry peers --json` with A’s key before approval.
 
 ```sh
 ferry init --name worker --transport ssh
@@ -112,24 +105,30 @@ ferry identity --json
 ferry join notes "$HOME/NotesCopy" --owner ferry-owner --json
 ```
 
-**A** · In another terminal compare the request ID, device name and full `Key` with B's results over a trusted channel. SSH requests have an empty `Address` because the connection comes from the local SSH server. Approve only a verified request. Substitute `--read-only` for a reader.
+**3. On A**, open another terminal and compare the request ID, device name and full `Key` with B's results over a trusted channel. SSH requests have an empty `Address` because the connection comes from the local SSH server. Approve only a verified request. Substitute `--read-only` for a reader.
 
 ```sh
 ferry requests --json
 ferry approve notes REQUEST_ID --read-write
 ```
 
-**B** · Review the plan before syncing. For an existing folder back up both sides and use [the populated folder instructions](#connect) with `--apply-plan PLAN_ID`. For an empty test folder continue as follows.
+**4. On B**, review the plan before syncing. For an existing folder back up both sides and use [the populated folder instructions](#connect) with `--apply-plan PLAN_ID`. For an empty test folder continue as follows.
 
 ```sh
 ferry sync notes --dry-run --json
+ferry status notes --json
+```
+
+Match the group `id` against `ferry status notes --json` on A. If the ID and plan look right, sync and leave the terminal open.
+
+```sh
 ferry sync notes --require writer --timeout 5m --json
 ferry run
 ```
 
 Run `ferry doctor --json` on both sides. Expect `"transport":"ssh"` and a local listener such as `"listening":"127.0.0.1:7417"`. `loopback` indicates the special test environment, independently of the SSH listener. `ferry peers --json` probes locally configured SSH destinations. It cannot discover other hosts.
 
-**Check delivery from B** with `ferry sync notes --require writer --timeout 30s --json` after edits on either side. B's watcher sends local edits automatically and polls about every 30 seconds for changes on A. Without a return route, A shows `worker` in `inbound_only`. Running `sync` on A alone then exits 3 when no peer can be contacted. Use the same command on B for both directions in the [file check](#verify).
+**5. Check delivery from B** with `ferry sync notes --require writer --timeout 30s --json` after edits on either side. B's watcher sends local edits automatically and polls about every 30 seconds for changes on A. Without a return route, A shows `worker` in `inbound_only`. Running `sync` on A alone then exits 3 when no peer can be contacted. Use the same command on B for both directions in the [file check](#verify).
 
 ### Existing groups and additional routes
 
@@ -145,6 +144,16 @@ To let A initiate too, give A its own verified SSH route to B and add `worker: f
 
 <a id="connect"></a>
 ## Connect two devices using Tailscale
+
+Install [Tailscale](https://tailscale.com/download) on each computer, sign in and confirm they can see one another. Keep the local Tailscale service running. Ferry uses its local API. The [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) is useful for diagnostics. Allow TCP **7417** between the intended devices in both directions in your tailnet policy and host firewalls. Keep it private. There is no need to forward a router port. If you choose a different port, use it consistently on both hosts.
+
+Run on each machine. Replace `PEER_HOST` with the other machine's Tailscale hostname or IP. Ping tests reachability. The actual Ferry sync below tests the application port.
+
+```sh
+tailscale status
+tailscale ip -4
+tailscale ping PEER_HOST
+```
 
 The walkthrough uses two new directories. Substitute your own values consistently, including in later commands. Open two terminals per machine so one can keep `ferry run` active. All Ferry commands below run on the indicated machine.
 
@@ -232,7 +241,7 @@ ferry run
 <a id="verify"></a>
 ## Check that it works
 
-Use a second terminal on a device with outbound routes. For one-way SSH access, start the check on B. **`sync` exchanges real changes.** For inspection alone start with `status` and `doctor`.
+Use a second terminal on a device with outbound routes. If SSH access is limited to the owner, run the check on B and replace `--all` with `--require writer`. **`sync` exchanges real changes.** For inspection alone start with `status` and `doctor`.
 
 ```sh
 ferry status notes
@@ -254,7 +263,6 @@ demo=$(mktemp -d ferry-test.XXXXXXXX) || exit 1
 echo "$demo"
 cp "/path/to/sample.png" "$demo/picture.png" &&
   printf '# Ferry\n\n![Example](picture.png)\n' > "$demo/hello.md"
-ferry sync notes --require worker --timeout 30s --json
 shasum -a 256 "$demo/hello.md" "$demo/picture.png"
 ```
 
@@ -263,6 +271,7 @@ On **B**, set `demo` to the printed directory name. Check the link and compare b
 ```sh
 cd "$HOME/NotesCopy" || exit 1
 demo="PASTE_DIRECTORY_NAME"
+ferry sync notes --require writer --timeout 30s --json
 shasum -a 256 "$demo/hello.md" "$demo/picture.png"
 ```
 
@@ -313,7 +322,7 @@ ferry service start
 ferry doctor --json
 ```
 
-Install once. Wait for `listening` on both sides, then repeat `ferry sync notes --all --timeout 30s --json`. CLI commands use the daemon's local control socket while it runs. Without it, one-shot commands remain available but the device cannot accept incoming connections.
+Install once. Wait for `listening` on both sides, then repeat the [delivery check](#verify) with the same options. CLI commands use the daemon's local control socket while it runs. Without it, one-shot commands remain available but the device cannot accept incoming connections.
 
 | Platform | Service and checks |
 | --- | --- |
@@ -468,6 +477,12 @@ The new policy initially includes only the replacement and the selected survivor
 ## Updates and offline installation
 
 Back up the roots and private state with Ferry stopped. Record the current revision and binary path. Stop the service or foreground process, install the chosen build at the same path using the [installation commands](#install), then start the service or `run` again. Check `ferry version --json`, `ferry doctor` and a strict sync. Coordinate upgrades across devices. The on-disk format and protocol may change during development.
+
+On macOS and Linux, add `--replace` to the `sh install.sh` line in the verified installation block for an upgrade. For a custom location also pass `--bin DIR`. On Windows extract into a fresh directory and check which executable runs.
+
+For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.1.1) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
+
+### Custom builds
 
 For offline distribution, a trusted builder can [create signed archives](../CONTRIBUTING.md#packaging). This workflow requires Python 3.8+ and OpenSSH with `ssh-keygen -Y`. Select `darwin-arm64` (Apple Silicon), `darwin-amd64` (Intel Mac), `linux-amd64`, `linux-arm64` or `windows-amd64`. Obtain the installer from a trusted checkout. Get the signer's `allowed_signers` file for principal `ferry` through an independent trusted channel. A key shipped with an untrusted download provides no independent verification.
 
