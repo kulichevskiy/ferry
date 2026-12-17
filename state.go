@@ -27,8 +27,11 @@ const write = "read-write"
 
 type result map[string]any
 type config struct {
-	DeleteCount   int `yaml:"delete_count"`
-	DeletePercent int `yaml:"delete_percent"`
+	Transport     string            `yaml:"transport"`
+	SSHConfig     string            `yaml:"ssh_config,omitempty"`
+	SSHPeers      map[string]string `yaml:"ssh_peers,omitempty"`
+	DeleteCount   int               `yaml:"delete_count"`
+	DeletePercent int               `yaml:"delete_percent"`
 	Name          string
 	Port          int
 	HistoryDays   int `yaml:"history_days"`
@@ -70,6 +73,7 @@ type deletion struct {
 	Blocked bool
 }
 type group struct {
+	SSH                                          *sshRoute `json:",omitempty"`
 	Profile                                      string
 	Offline                                      map[string]string
 	LastError                                    string
@@ -139,7 +143,7 @@ func (a *app) takeOwnership(p *policy, secret ed25519.PrivateKey) {
 	p.Owner = a.key
 	p.Epoch++
 	p.Serial = 0
-	p.Members[a.key] = member{a.cfg.Name, a.address, write}
+	p.Members[a.key] = member{a.cfg.Name, a.advertisedAddress(), write}
 	p.Certificate = ed25519.Sign(secret, proof(p.ID, a.key, p.Epoch))
 	a.sign(p)
 }
@@ -157,7 +161,7 @@ func exclusive(path string, data []byte) error {
 	}
 	return errors.Join(e, f.Close())
 }
-func initHome(home, name string, port int) error {
+func initHome(home, name string, port int, transport string) error {
 	if st, e := os.Lstat(home); e == nil && (!st.IsDir() || st.Mode().Perm()&0077 != 0 && runtime.GOOS != "windows") {
 		return errors.New("FERRY_HOME must be a private directory (0700)")
 	}
@@ -171,7 +175,11 @@ func initHome(home, name string, port int) error {
 	if name == "" || port < 1 || port > 65535 {
 		return errors.New("invalid name or port")
 	}
-	cfg := config{20, 20, name, port, 30, map[string][]string{}, map[string][]string{}}
+	cfg := config{Transport: transport, DeleteCount: 20, DeletePercent: 20, Name: name, Port: port, HistoryDays: 30,
+		Ignore: map[string][]string{}, Allow: map[string][]string{}}
+	if err := cfg.validateTransport(); err != nil {
+		return err
+	}
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
@@ -195,6 +203,9 @@ func openApp(home string) (*app, error) {
 	}
 	a := &app{home: home, groups: map[string]*group{}, wake: make(chan struct{}, 1)}
 	if e = yaml.Unmarshal(b, &a.cfg); e != nil {
+		return nil, e
+	}
+	if e = a.cfg.validateTransport(); e != nil {
 		return nil, e
 	}
 	if a.cfg.DeleteCount < 1 || a.cfg.DeletePercent < 1 || a.cfg.DeletePercent > 100 || a.cfg.HistoryDays < 1 || a.cfg.Port < 1 || a.cfg.Port > 65535 {

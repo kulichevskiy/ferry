@@ -32,10 +32,10 @@ type network struct {
 	Peers  map[string]string
 }
 
-func inspect(ctx context.Context) (network, error) {
+func (a *app) inspect(ctx context.Context) (network, error) {
 	var c local.Client
 	n := network{Peers: map[string]string{}}
-	if loopback() {
+	if a.ssh() || loopback() {
 		n.IP = "127.0.0.1"
 		return n, nil
 	}
@@ -80,7 +80,7 @@ func (a *app) endpoint(ctx context.Context, addr string) (string, error) {
 		}
 		return net.JoinHostPort(host, port), nil
 	}
-	n, e := inspect(ctx)
+	n, e := a.inspect(ctx)
 	if e != nil {
 		return "", e
 	}
@@ -90,8 +90,15 @@ func (a *app) endpoint(ctx context.Context, addr string) (string, error) {
 	}
 	return net.JoinHostPort(ip, port), nil
 }
+func (a *app) advertisedAddress() string {
+	if a.ssh() {
+		return ""
+	}
+	return a.address
+}
+
 func (a *app) listen(ctx context.Context) (net.Listener, error) {
-	n, e := inspect(ctx)
+	n, e := a.inspect(ctx)
 	if e != nil {
 		return nil, e
 	}
@@ -104,9 +111,10 @@ func (a *app) listen(ctx context.Context) (net.Listener, error) {
 		return nil, e
 	}
 	a.address = ln.Addr().String()
+	address := a.advertisedAddress()
 	for name, g := range a.groups {
-		if g.Policy.Owner == a.key && g.Policy.Members[a.key].Address != a.address {
-			g.Policy.Members[a.key] = member{a.cfg.Name, a.address, write}
+		if g.Policy.Owner == a.key && g.Policy.Members[a.key].Address != address {
+			g.Policy.Members[a.key] = member{a.cfg.Name, address, write}
 			a.sign(&g.Policy)
 			if e = a.save(name); e != nil {
 				ln.Close()
@@ -133,7 +141,7 @@ func (a *app) tlsConfig(pin string) (*tls.Config, error) {
 		return nil, e
 	}
 	// TLS proves possession of the long-lived Ed25519 device key. The first
-	// enrollment is bound to the selected Tailscale node, then we pin the key.
+	// enrollment uses the selected Tailscale or SSH host, then we pin the key.
 	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: a.secret}},
 		MinVersion: tls.VersionTLS13, NextProtos: []string{protocol}, ClientAuth: tls.RequireAnyClientCert,
 		InsecureSkipVerify: true, SessionTicketsDisabled: true, VerifyConnection: func(s tls.ConnectionState) error {
@@ -198,16 +206,32 @@ func (a *app) dial(ctx context.Context, addr, pin string) (link, error) {
 	if e != nil {
 		return link{}, e
 	}
-	endpoint, e := a.endpoint(ctx, addr)
+	var raw net.Conn
+	var handshake context.Context
+	var cancel context.CancelFunc
+	if a.ssh() {
+		raw, e = a.dialSSH(ctx, addr)
+		handshake, cancel = context.WithTimeout(ctx, 10*time.Second)
+	} else {
+		endpoint, err := a.endpoint(ctx, addr)
+		if err != nil {
+			return link{}, err
+		}
+		handshake, cancel = context.WithTimeout(ctx, 3*time.Second)
+		raw, e = (&net.Dialer{}).DialContext(handshake, "tcp", endpoint)
+	}
+	defer cancel()
 	if e != nil {
 		return link{}, e
 	}
-	d := tls.Dialer{Config: cfg, NetDialer: &net.Dialer{Timeout: 3 * time.Second}}
-	raw, e := d.DialContext(ctx, "tcp", endpoint)
-	if e != nil {
+	conn := tls.Client(raw, cfg)
+	if e = conn.HandshakeContext(handshake); e != nil {
+		raw.Close()
+		if a.ssh() && !errors.Is(e, denied) {
+			return link{}, fmt.Errorf("SSH tunnel or Ferry handshake failed (check known_hosts, login, forwarding and listener): %w", e)
+		}
 		return link{}, e
 	}
-	conn := raw.(*tls.Conn)
 	if deadline, ok := ctx.Deadline(); ok {
 		conn.SetDeadline(deadline)
 	}
@@ -216,7 +240,12 @@ func (a *app) dial(ctx context.Context, addr, pin string) (link, error) {
 func (a *app) accept(ctx context.Context, raw net.Conn) {
 	defer raw.Close()
 	raw.SetDeadline(time.Now().Add(10 * time.Second))
-	if !loopback() {
+	if a.ssh() {
+		addr, ok := raw.RemoteAddr().(*net.TCPAddr)
+		if !ok || !addr.IP.IsLoopback() {
+			return
+		}
+	} else if !loopback() {
 		var c local.Client
 		who, e := c.WhoIs(ctx, raw.RemoteAddr().String())
 		if e != nil || who.Node == nil {

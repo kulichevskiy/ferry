@@ -138,8 +138,11 @@ func (a *app) logEvent(group string, code int) {
 func (a *app) diagnose(discover bool) (result, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	n, e := inspect(ctx)
-	out := result{"listener_error": a.listenError, "watcher_error": a.watchError, "tailscale": n.IP, "device": a.cfg.Name, "listening": a.address, "loopback": loopback()}
+	n, e := a.inspect(ctx)
+	out := result{"transport": a.cfg.Transport, "listener_error": a.listenError, "watcher_error": a.watchError, "device": a.cfg.Name, "listening": a.address, "loopback": loopback()}
+	if !a.ssh() {
+		out["tailscale"] = n.IP
+	}
 	if e != nil {
 		out["tailscale_error"] = e.Error()
 	}
@@ -178,16 +181,28 @@ func (a *app) diagnose(discover bool) (result, int, error) {
 			addresses[ip] = true
 		}
 	}
-	for _, ip := range slices.Sorted(maps.Keys(addresses)) {
+	probeTimeout := 500 * time.Millisecond
+	if a.ssh() {
+		probeTimeout = 5 * time.Second
+		for _, target := range a.cfg.SSHPeers {
+			addresses[target] = true
+		}
+		for _, g := range a.groups {
+			if g.SSH != nil && (g.JoinID != "" || g.Policy.Members[g.SSH.Key].Role != "") {
+				addresses[g.SSH.Target] = true
+			}
+		}
+	}
+	for _, target := range slices.Sorted(maps.Keys(addresses)) {
 		if ctx.Err() != nil {
 			break
 		}
-		short, stop := context.WithTimeout(ctx, 500*time.Millisecond)
-		conn, err := a.dial(short, ip, "")
+		short, stop := context.WithTimeout(ctx, probeTimeout)
+		conn, err := a.dial(short, target, "")
 		if err == nil {
 			if conn.send(frame{Kind: "hello"}) == nil {
 				if f, err := conn.recv(); err == nil && f.Kind == "hello" {
-					available[ip] = f.Device + " " + conn.key
+					available[target] = f.Device + " " + conn.key
 				}
 			}
 			conn.Close()

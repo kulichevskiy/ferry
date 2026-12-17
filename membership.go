@@ -62,7 +62,12 @@ func (a *app) enroll(l link, f frame) error {
 	if _, exists := g.Requests[f.Request]; exists {
 		return denied
 	}
-	g.Requests[f.Request] = request{f.Request, l.key, f.Device, net.JoinHostPort(host, port)}
+	address := net.JoinHostPort(host, port)
+	if a.ssh() {
+		// sshd connects from loopback, which is not a return route.
+		address = ""
+	}
+	g.Requests[f.Request] = request{f.Request, l.key, f.Device, address}
 	if e := a.save(f.Name); e != nil {
 		return e
 	}
@@ -70,12 +75,18 @@ func (a *app) enroll(l link, f frame) error {
 }
 func (a *app) requestAccess(ctx context.Context, name string) error {
 	g := a.groups[name]
-	l, e := a.dial(ctx, g.OwnerAddress, g.OwnerKey)
+	addr := g.OwnerAddress
+	if a.ssh() && g.SSH != nil {
+		addr = g.SSH.Target
+	} else if a.ssh() || g.SSH != nil {
+		return errors.New("finish the pending join using its original transport")
+	}
+	l, e := a.dial(ctx, addr, g.OwnerKey)
 	if e != nil {
 		return e
 	}
 	defer l.Close()
-	if e = l.send(frame{Kind: "join", Name: name, Device: a.cfg.Name, Address: a.address, Request: g.JoinID}); e != nil {
+	if e = l.send(frame{Kind: "join", Name: name, Device: a.cfg.Name, Address: a.advertisedAddress(), Request: g.JoinID}); e != nil {
 		return e
 	}
 	f, e := l.recv()
@@ -83,6 +94,9 @@ func (a *app) requestAccess(ctx context.Context, name string) error {
 		return e
 	}
 	g.OwnerKey = l.key
+	if g.SSH != nil {
+		g.SSH.Key = l.key
+	}
 	if f.Kind == "approved" {
 		if f.Policy == nil || !f.Policy.valid() || f.Policy.Owner != l.key || f.Policy.Members[a.key].Role == "" {
 			return denied
@@ -98,13 +112,22 @@ func (a *app) join(name, p, owner string) (result, int, error) {
 	if owner == "" || p == "" || a.groups[name] != nil || !portable(name) || strings.Contains(name, "/") {
 		return nil, 2, errors.New("join NEW_GROUP PATH --owner HOST")
 	}
+	if a.ssh() {
+		if _, _, err := parseSSHTarget(owner, a.cfg.Port); err != nil {
+			return nil, 2, err
+		}
+	}
 	path, e := a.folder(p)
 	if e != nil {
 		return nil, 1, e
 	}
 	g := newGroup(path)
 	g.Initial = true
-	g.OwnerAddress = owner
+	if a.ssh() {
+		g.SSH = &sshRoute{Target: owner}
+	} else {
+		g.OwnerAddress = owner
+	}
 	g.JoinID = random()
 	a.groups[name] = g
 	if e = a.save(name); e != nil {
@@ -242,6 +265,12 @@ func (a *app) recovery(args []string, opt options) (result, int, error) {
 	}
 	g = newGroup(p)
 	g.Policy = latest
+	// Recovery keeps exactly one witness. Keep its SSH route private.
+	if a.ssh() {
+		for peer := range latest.Members {
+			g.SSH = &sshRoute{Target: opt["--peer"], Key: peer}
+		}
+	}
 	g.Initial = true
 	a.takeOwnership(&g.Policy, key)
 	if e = exclusive(filepath.Join(a.home, g.Policy.ID+".recovery"), rec.Seed); e != nil {
@@ -280,7 +309,11 @@ func (a *app) recoverFrom(addr string, key ed25519.PrivateKey, prior policy) (po
 	// Never revive the membership of a possibly stale backup. Only the
 	// explicitly chosen witness remains enrolled alongside the new owner.
 	witness := p.Members[l.key]
-	witness.Address = l.RemoteAddr().String()
+	if a.ssh() {
+		witness.Address = ""
+	} else {
+		witness.Address = l.RemoteAddr().String()
+	}
 	p.Members = map[string]member{l.key: witness}
 	p.Accepted = map[string]bool{}
 	for id, r := range f.Revisions {

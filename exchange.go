@@ -230,7 +230,7 @@ func (a *app) incoming(l link, first frame) error {
 		}
 		return e
 	}
-	if g.Policy.Owner == a.key && first.Address != "" {
+	if !a.ssh() && g.Policy.Owner == a.key && first.Address != "" {
 		host, _, _ := net.SplitHostPort(l.RemoteAddr().String())
 		h, port, e := net.SplitHostPort(first.Address)
 		m := g.Policy.Members[l.key]
@@ -327,12 +327,14 @@ func (a *app) exchange(ctx context.Context, name, key string, opt options) (tran
 	var t transfer
 	g := a.groups[name]
 	addr := g.Policy.Members[key].Address
-	if addr == "" && key == g.Policy.Owner {
+	if a.ssh() {
+		addr = a.sshTarget(g, key)
+	} else if addr == "" && key == g.Policy.Owner {
 		addr = g.OwnerAddress
 	}
 	var l link
 	var theirs frame
-	header := frame{Kind: "sync", Address: a.address, Group: g.Policy.ID, Policy: freeze(g.Policy)}
+	header := frame{Kind: "sync", Address: a.advertisedAddress(), Group: g.Policy.ID, Policy: freeze(g.Policy)}
 	e := a.networkWait(func() error {
 		var err error
 		l, err = a.dial(ctx, addr, key)
@@ -478,6 +480,7 @@ func (a *app) synchronize(name string, opt options) (result, int, error) {
 	}
 	synced := []string{}
 	offline := map[string]string{}
+	var inboundOnly []string
 	sent, received := 0, 0
 	peers := slices.Sorted(maps.Keys(g.Policy.Members))
 	if g.Initial && g.Policy.Owner != a.key {
@@ -489,6 +492,10 @@ func (a *app) synchronize(name string, opt options) (result, int, error) {
 		for _, key := range peers {
 			m, ok := g.Policy.Members[key]
 			if !ok || key == a.key {
+				continue
+			}
+			if a.ssh() && a.sshTarget(g, key) == "" {
+				inboundOnly = append(inboundOnly, m.Name)
 				continue
 			}
 			if g.Initial && g.Policy.Owner != a.key && key != g.Policy.Owner {
@@ -507,7 +514,7 @@ func (a *app) synchronize(name string, opt options) (result, int, error) {
 					continue
 				}
 				offline[m.Name] = e.Error()
-				if m.Name == required || opt["--all"] != "" || e.Error() == "peer busy" {
+				if e.Error() == "peer busy" || !a.ssh() && (m.Name == required || opt["--all"] != "") {
 					retry = append(retry, key)
 				}
 				continue
@@ -540,15 +547,22 @@ func (a *app) synchronize(name string, opt options) (result, int, error) {
 	}
 	conflicts := g.conflicts()
 	out := result{"folder": name, "synced": synced, "offline": offline, "received": received, "sent": sent, "conflicts": conflicts, "pending": g.Pending, "policy": g.Policy.Serial, "last_contact": g.Last, "quarantined": len(g.Quarantine)}
+	if len(inboundOnly) > 0 {
+		out["inbound_only"] = inboundOnly
+	}
 	if len(failures) > 0 {
 		out["errors"] = failures
 		return out, 1, errors.New("transfer failed")
 	}
 	if len(synced) == 0 {
 		out["status"] = "offline"
+		if len(inboundOnly) > 0 && len(offline) == 0 {
+			out["status"] = "inbound only"
+		}
 		return out, 3, nil
 	}
-	if len(offline) > 0 && (opt["--all"] != "" || offline[required] != "") {
+	missing := opt["--all"] != "" && len(offline)+len(inboundOnly) > 0
+	if missing || required != "" && (offline[required] != "" || slices.Contains(inboundOnly, required)) {
 		return out, 4, fmt.Errorf("required peer unavailable")
 	}
 	if len(conflicts) > 0 || g.Pending != nil || len(g.Quarantine) > 0 {

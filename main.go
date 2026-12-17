@@ -19,7 +19,7 @@ var version = "dev"
 
 const usage = `Ferry · peer-to-peer folder sync
   help    version    identity
-  init [--name NAME] [--port 7417]
+  init [--name NAME] [--port 7417] [--transport tailscale|ssh]
   add GROUP PATH [--profile obsidian-agent]
   join GROUP PATH --owner HOST[:PORT]    requests
   approve GROUP REQUEST --read-only|--read-write    revoke GROUP DEVICE
@@ -31,6 +31,8 @@ const usage = `Ferry · peer-to-peer folder sync
   conflicts GROUP        resolve GROUP ID --use-file PATH
   trash GROUP            deletions GROUP [--confirm ID | --cancel ID]
   ignore explain GROUP PATH     ignore publish GROUP
+SSH mode uses --owner [user@]ALIAS[:FERRY_PORT] and an SSH host key already verified in known_hosts.
+Configure SSH login ports in OpenSSH config. Use ssh_peers in config.yaml for additional outbound routes.
 Set FERRY_HOME to change the state directory. Use --json for automation.`
 
 type options map[string]string
@@ -47,7 +49,7 @@ func parse(args []string) ([]string, options, error) {
 		switch s {
 		case "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
 			opts[s] = "true"
-		case "--version", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
+		case "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
 			i++
 			if i >= len(args) || strings.HasPrefix(args[i], "--") {
 				return nil, nil, fmt.Errorf("missing value for %s", s)
@@ -87,6 +89,7 @@ func showFolder(v result) {
 	offline, _ := v["offline"].(map[string]any)
 	last, _ := v["last_contact"].(map[string]any)
 	members, _ := v["members"].(map[string]any)
+	inbound, _ := v["inbound_only"].([]any)
 	for _, key := range slices.Sorted(maps.Keys(members)) {
 		if key == v["self"] {
 			continue
@@ -98,6 +101,9 @@ func showFolder(v result) {
 		}
 		if why, ok := offline[fmt.Sprint(m["Name"])]; ok {
 			state = "offline · " + fmt.Sprint(why)
+		}
+		if slices.Contains(inbound, m["Name"]) {
+			state += " (inbound only)"
 		}
 		fmt.Printf("  %-20s %-12s %s\n", m["Name"], m["Role"], state)
 	}
@@ -173,12 +179,18 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if len(pos) == 0 || pos[0] == "help" || opt["--help"] != "" {
 		return response(result{"help": usage}, 0, nil)
 	}
+	if _, specified := opt["--transport"]; specified && pos[0] != "init" {
+		return response(nil, 2, errors.New("--transport is set at init or in config.yaml"))
+	}
 	if pos[0] == "init" {
+		if v, ok := opt["--transport"]; ok && v != transportSSH && v != transportTailscale {
+			return response(nil, 2, errors.New("transport must be tailscale or ssh"))
+		}
 		port := 7417
 		if v := opt["--port"]; v != "" {
 			port, _ = strconv.Atoi(v)
 		}
-		e = initHome(home, opt["--name"], port)
+		e = initHome(home, opt["--name"], port, opt["--transport"])
 		if e != nil {
 			return response(nil, 1, e)
 		}
@@ -403,5 +415,14 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 	return nil, 2, errors.New("unknown command; see ferry help")
 }
 func (a *app) status(name string, g *group) result {
-	return result{"self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
+	var inbound []string
+	if a.ssh() {
+		for key, m := range g.Policy.Members {
+			if key != a.key && a.sshTarget(g, key) == "" {
+				inbound = append(inbound, m.Name)
+			}
+		}
+		slices.Sort(inbound)
+	}
+	return result{"transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
 }

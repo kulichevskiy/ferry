@@ -1,6 +1,6 @@
 # Contributing to Ferry
 
-Use [the installation guide](README.md) to try Ferry and [the agent runbook](docs/agent-setup.md) for deployment tasks. Please report security issues through [the private process](SECURITY.md).
+Use [the installation guide](docs/guide.md) to try Ferry and [the agent runbook](docs/agent-setup.md) for deployment tasks. Please report security issues through [the private process](SECURITY.md).
 
 ## Report a bug
 
@@ -10,7 +10,7 @@ Remove personal directories, IPs, peer identifiers, folder names, key material a
 
 ## Local development
 
-Use Go 1.25.1+ and a C compiler for the race detector. The default tests use temporary directories and loopback TLS. They require permission to bind to local ports and create local control sockets. They do not require a live tailnet.
+Use Go 1.25.1+ and a C compiler for the race detector. The default tests use temporary directories and loopback TLS. They require permission to bind to local ports and create local control sockets. They do not require a live tailnet. The SSH integration tests use the OpenSSH client with disposable keys, a test-only config and a local Go SSH server. If `ssh` is missing those tests are skipped. Run `go test -v -count=1 -run '^TestSSH' .` to check them explicitly.
 
 ```sh
 git clone https://github.com/kulichevskiy/ferry.git
@@ -35,9 +35,9 @@ Run `go test -count=1 ./...` where the race detector is unavailable. Use a short
 | Device configuration and persisted group state | `state.go` |
 | File scanning, ignore rules and platform file IDs | `files.go`, `identity_*.go` |
 | Revision history, changes, conflicts and deletion decisions | `sync.go`, `merge.go`, `maintenance.go` |
-| Tailnet, TLS, group policy and peer exchange | `network.go`, `membership.go`, `exchange.go` |
+| Tailnet, SSH forwarding, TLS, group policy and peer exchange | `network.go`, `ssh.go`, `membership.go`, `exchange.go` |
 | Foreground daemon, file watcher and background services | `daemon.go`, `service_*.go` |
-| Multi-device behavior and opt-in load tests | `exchange_test.go` |
+| Multi-device behavior and opt-in load tests | `exchange_test.go`, `ssh_test.go` |
 
 To run a focused test use `go test -count=1 -run '^TestFirstPlan$' .`. For optional local load tests reserve about 5 GB of free disk space. These measure loopback behavior.
 
@@ -47,7 +47,7 @@ FERRY_BENCH=1 go test -count=1 -timeout 8m -v -run 'TestScale|TestDeliveryDistri
 
 ## Pull requests
 
-Keep changes focused. Add a regression test for behavior changes. For sync changes, verify both copies and test a second pass with no changes. Document any protocol, state, trust or compatibility impact. Keep CLI help, [English](README.md) and [Russian](README.ru.md) instructions and agent examples consistent. Describe what you tested and which platforms remain unverified.
+Keep changes focused. Add a regression test for behavior changes. For sync changes, verify both copies and test a second pass with no changes. Document any protocol, state, trust or compatibility impact. Keep CLI help, [English](docs/guide.md) and [Russian](docs/guide.ru.md) instructions and agent examples consistent. Describe what you tested and which platforms remain unverified.
 
 ## Packaging
 
@@ -67,4 +67,4 @@ python3 scripts/install.py "$out/ferry-local-check-darwin-arm64.zip" \
 "$dest/ferry" version --json
 ```
 
-For an independently signed distribution, replace `--test-key` with `--key /absolute/path/to/signing-key` and `local-check` with the reviewed version. Keep the key outside the checkout. Verify the archive contents, notices and digests before sharing them. Distribute the trusted public key separately. The installer uses the OpenSSH namespace `ferry-release` and principal `ferry`. See the [offline install instructions](README.md#update).
+For an independently signed distribution, replace `--test-key` with `--key /absolute/path/to/signing-key` and `local-check` with the reviewed version. Keep the key outside the checkout. Verify the archive contents, notices and digests before sharing them. Distribute the trusted public key separately. The installer uses the OpenSSH namespace `ferry-release` and principal `ferry`. See the [offline install instructions](docs/guide.md#update).

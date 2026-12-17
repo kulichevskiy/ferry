@@ -129,9 +129,9 @@ func (a *app) serve(ctx context.Context, ln net.Listener, auto bool) error {
 				return
 			case <-ticker.C:
 			}
-			if bound != nil && ln == nil && !loopback() {
+			if bound != nil && ln == nil && !a.ssh() && !loopback() {
 				short, cancel := context.WithTimeout(ctx, 2*time.Second)
-				n, err := inspect(short)
+				n, err := a.inspect(short)
 				cancel()
 				host, _, _ := net.SplitHostPort(bound.Addr().String())
 				if err != nil || n.IP != host {
@@ -180,6 +180,14 @@ func (a *app) watch(ctx context.Context) {
 			})
 		}
 	}
+	// A single SSH route carries updates in both directions. Poll for edits
+	// made by a peer that cannot open its own return connection.
+	var poll <-chan time.Time
+	if a.ssh() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		poll = t.C
+	}
 	tick := time.NewTicker(15 * time.Minute)
 	defer tick.Stop()
 	retry := time.NewTicker(5 * time.Second)
@@ -214,7 +222,7 @@ func (a *app) watch(ctx context.Context) {
 			continue
 		case <-retry.C:
 			short, stop := context.WithTimeout(ctx, 2*time.Second)
-			netState, _ := inspect(short)
+			netState, _ := a.inspect(short)
 			stop()
 			slices.Sort(netState.Online)
 			next := hash(encode(netState))
@@ -226,7 +234,7 @@ func (a *app) watch(ctx context.Context) {
 					needed = true
 				}
 				for key := range g.Policy.Members {
-					if key != a.key && g.Last[key] == 0 {
+					if key != a.key && g.Last[key] == 0 && (!a.ssh() || a.sshTarget(g, key) != "") {
 						needed = true
 					}
 				}
@@ -244,6 +252,7 @@ func (a *app) watch(ctx context.Context) {
 				}
 			}
 			a.mu.Unlock()
+		case <-poll:
 		case <-timer.C:
 		}
 		a.mu.Lock()
