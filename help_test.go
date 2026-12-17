@@ -36,6 +36,7 @@ func TestHelpTopics(t *testing.T) {
 	}
 
 	for _, command := range []string{
+		"connect", "test", "events", "device", "accept", "invite", "invitations", "disconnect", "trust", "route", "preview", "settings", "provision", "discover",
 		"init", "identity", "version", "add", "join", "requests", "approve", "revoke",
 		"status", "sync", "peers", "doctor", "run", "pause", "resume",
 		"history", "restore", "trash", "deletions", "conflicts", "resolve",

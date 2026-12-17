@@ -31,6 +31,9 @@ type sshRoute struct {
 func (a *app) ssh() bool { return a.cfg.Transport == transportSSH }
 
 func (a *app) sshTarget(g *group, key string) string {
+	if d := a.book.Devices[key]; d.SSH != "" {
+		return d.SSH
+	}
 	if target := a.cfg.SSHPeers[g.Policy.Members[key].Name]; target != "" {
 		return target
 	}
@@ -117,7 +120,12 @@ func (a *app) dialSSH(ctx context.Context, target string) (net.Conn, error) {
 	if a.cfg.SSHConfig != "" {
 		args = append(args, "-F", a.cfg.SSHConfig)
 	}
-	args = append(args, "-W", forward, "--", dest)
+	id := identityFile(a.home, target)
+	if _, err := os.Lstat(id); err == nil && !loopback() && a.home != "" {
+		args = append(args, "-i", id, "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "--", dest, "ferry pipe")
+	} else {
+		args = append(args, "-W", forward, "--", dest)
+	}
 	child, stop := context.WithCancel(ctx)
 	cmd := exec.CommandContext(child, "ssh", args...)
 	if loopback() {

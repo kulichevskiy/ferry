@@ -34,16 +34,21 @@ def notices(env):
     return '\n'.join(parts)
 
 
-def build(version, key):
+def build(version, key, agent=False):
     out = ROOT / 'dist' / version
     out.mkdir(parents=True, exist_ok=False)
     prefix = 'ferry-' + version + '-'
     with tempfile.TemporaryDirectory() as work:
-        if not key:
+        if agent:
+            public = (ROOT / 'scripts/apt/allowed_signers').read_bytes().split(b' ', 1)[1]
+            key = str(Path(work) / 'release.pub')
+            Path(key).write_bytes(public)
+        elif not key:
             key = str(Path(work) / 'local-test-key')
             command('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'ferry-local-test', '-f', key)
             print('Ephemeral test key only. Do not publish as an official release.')
-        public = command('ssh-keygen', '-y', '-f', key, stdout=subprocess.PIPE).stdout
+        if not agent:
+            public = command('ssh-keygen', '-y', '-f', key, stdout=subprocess.PIPE).stdout
         (out / 'allowed_signers').write_bytes(b'ferry ' + public)
         for target in TARGETS:
             system, arch = target.split('-')
@@ -63,9 +68,14 @@ def build(version, key):
                 for file in sorted(ROOT.glob(pattern)):
                     archive.write(file, file.relative_to(ROOT))
         checks = out / 'SHA256SUMS'
+        installer = out / 'install.sh'
+        installer.write_bytes((ROOT / 'scripts/install.sh').read_bytes())
+        artifacts = sorted([*out.glob('*.zip'), installer])
         checks.write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest() + '  ' + f.name + '\n'
-                                  for f in sorted(out.glob('*.zip'))))
+                                  for f in artifacts))
         command('ssh-keygen', '-Y', 'sign', '-n', 'ferry-release', '-f', key, checks)
+        command('ssh-keygen', '-Y', 'verify', '-I', 'ferry', '-n', 'ferry-release',
+                '-f', out / 'allowed_signers', '-s', str(checks) + '.sig', input=checks.read_bytes())
     print(out)
 
 
@@ -74,8 +84,9 @@ if __name__ == '__main__':
     parser.add_argument('version')
     signer = parser.add_mutually_exclusive_group(required=True)
     signer.add_argument('--key', help='path to an OpenSSH signing key')
+    signer.add_argument('--agent', action='store_true', help='sign via ssh-agent with the pinned public key')
     signer.add_argument('--test-key', action='store_true', help='disposable local validation only')
     args = parser.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]*', args.version):
         parser.error('Invalid version')
-    build(args.version, args.key)
+    build(args.version, args.key, args.agent)

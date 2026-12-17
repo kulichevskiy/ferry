@@ -32,11 +32,11 @@ func parse(args []string) ([]string, options, error) {
 			continue
 		}
 		switch s {
-		case "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
+		case "--keep-both", "--session", "--yes", "--fix", "--auto-start", "--relay", "--linger", "--local", "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
 			opts[s] = "true"
-		case "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
+		case "--input-json", "--group", "--path", "--via", "--key", "--base", "--trust", "--method", "--mode", "--target", "--days", "--rules", "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
 			i++
-			if i >= len(args) || strings.HasPrefix(args[i], "--") || args[i] == "-h" {
+			if i >= len(args) || (s == "--apply-plan" && strings.TrimSpace(args[i]) == "") || strings.HasPrefix(args[i], "--") || args[i] == "-h" {
 				return nil, nil, fmt.Errorf("missing value for %s", s)
 			}
 			opts[s] = args[i]
@@ -105,6 +105,12 @@ func showFolder(v result) {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "pipe" {
+		os.Exit(pipeMain())
+	}
+	if len(os.Args) == 2 && os.Args[1] == "bridge" {
+		os.Exit(bridgeMain())
+	}
 	if interactiveInit(os.Args[1:]) {
 		os.Exit(startWizard(os.Getenv("FERRY_HOME")))
 	}
@@ -158,6 +164,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if pos[0] == "version" {
 		return response(result{"version": version, "protocol": protocol}, 0, nil)
 	}
+	if opt["--yes"] != "" && !slices.Contains([]string{"status", "discover", "sync", "test"}, pos[0]) {
+		return response(nil, 2, errors.New("--yes cannot approve this action"))
+	}
 	if opt["--dry-run"] != "" && opt["--apply-plan"] != "" || opt["--require"] != "" && opt["--all"] != "" {
 		return response(nil, 2, errors.New("incompatible options"))
 	}
@@ -165,8 +174,27 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if e != nil {
 		return response(nil, 1, e)
 	}
+	if pos[0] == "doctor" && opt["--fix"] != "" {
+		return repairCLI(home, opt)
+	}
+	if pos[0] == "start-user-service" {
+		if opt["--dry-run"] != "" || opt["--apply-plan"] != "" || opt["--yes"] != "" || loopback() {
+			return response(nil, 2, denied)
+		}
+		e = ensureService(home)
+		return response(result{"running": e == nil}, 0, e)
+	}
+	if pos[0] == "provision" {
+		return provisionCLI(home, pos[1:], opt)
+	}
+	if pos[0] == "service" && (opt["--dry-run"] != "" || opt["--apply-plan"] != "" || opt["--yes"] != "") {
+		return response(nil, 2, errors.New("use an explicit service action"))
+	}
 	if _, specified := opt["--transport"]; specified && pos[0] != "init" {
 		return response(nil, 2, errors.New("--transport is set at init or in config.yaml"))
+	}
+	if (pos[0] == "init" || pos[0] == "run") && (opt["--dry-run"] != "" || opt["--apply-plan"] != "") {
+		return response(nil, 2, errors.New("unsupported plan"))
 	}
 	if pos[0] == "init" {
 		if v, ok := opt["--transport"]; ok && v != transportSSH && v != transportTailscale {
@@ -175,6 +203,20 @@ func runCLI(home string, args []string) ([]byte, int) {
 		port := 7417
 		if v := opt["--port"]; v != "" {
 			port, _ = strconv.Atoi(v)
+		}
+		if _, err := os.Stat(filepath.Join(home, "config.yaml")); err == nil {
+			var id struct{ Name, Key string }
+			b, n := runCLI(home, []string{"identity"})
+			if n != 0 {
+				return b, n
+			}
+			if json.Unmarshal(b, &id) != nil {
+				return response(nil, 1, errors.New("invalid existing identity"))
+			}
+			if opt["--name"] != "" || opt["--transport"] != "" || opt["--port"] != "" {
+				return response(nil, 2, errors.New("already initialized. Use ferry status to inspect this device"))
+			}
+			return response(result{"initialized": home, "existing": true, "name": id.Name, "key": id.Key}, 0, nil)
 		}
 		e = initHome(home, opt["--name"], port, opt["--transport"])
 		if e != nil {
@@ -228,16 +270,46 @@ func runCLI(home string, args []string) ([]byte, int) {
 func (a *app) command(pos []string, opt options) ([]byte, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out, code, e := a.localCommand(pos, opt)
+	out, code, e := a.plannedCommand(pos, opt)
 	return response(out, code, e)
 }
 func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 	action := pos[0]
+	switch action {
+	case "events":
+		return a.events(pos[1:])
+	case "invitations":
+		return a.pendingOffers(), 0, nil
+	case "invite":
+		return a.invite(pos[1:], opt)
+	case "accept":
+		if len(pos) != 2 || opt["--apply-plan"] == "" {
+			return nil, 2, errors.New("accept ID --path PATH needs --dry-run then --apply-plan")
+		}
+		return a.acceptOffer(pos[1], opt["--path"], false)
+	case "route", "device", "disconnect", "trust":
+		return a.deviceCommand(pos, opt)
+	case "connect":
+		return a.connect(pos[1:], opt)
+	case "bridge-rpc":
+		return a.bridgeCommand(opt["--input-json"])
+	case "test":
+		return a.testPeers(pos[1:], opt)
+	case "discover":
+		return a.discover()
+	case "sync":
+		if len(pos) == 1 {
+			return a.syncAll(opt)
+		}
+	}
 	if action == "peers" || action == "doctor" {
 		return a.diagnose(action == "peers")
 	}
 	args := pos[1:]
 	if action == "join" && len(args) == 2 {
+		if opt["--via"] != "" {
+			return a.joinVia(args[0], args[1], opt["--via"], opt["--peer"], opt["--key"])
+		}
 		return a.join(args[0], args[1], opt["--owner"])
 	}
 	if action == "requests" {
@@ -280,16 +352,10 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 			return nil, 1, e
 		}
 		g = newGroup(p)
-		rules, e := readRules(g)
-		if e != nil {
-			return nil, 1, e
-		}
 		g.Profile = opt["--profile"]
-		if g.Profile != "" && g.Profile != "obsidian-agent" {
-			return nil, 2, errors.New("unknown profile")
-		}
-		if g.Profile == "obsidian-agent" {
-			rules = append(rules, ".obsidian/")
+		rules, e := g.sharedRules()
+		if e != nil {
+			return nil, 2, e
 		}
 		g.Policy.Rules = rules
 		_, key, e := ed25519.GenerateKey(rand.Reader)
@@ -331,6 +397,10 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 		g.Paused = action == "pause"
 		a.notify()
 		return result{"paused": g.Paused}, 0, a.save(name)
+	case "settings":
+		return a.settings(name, opt)
+	case "preview":
+		return a.filePreview(g, arg, opt)
 	case "history":
 		return result{"versions": history(a, g, arg)}, 0, nil
 	case "restore":
@@ -353,6 +423,9 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 		}
 		for _, c := range g.conflicts() {
 			if c.ID == arg {
+				if opt["--keep-both"] != "" {
+					return a.keepBoth(name, c)
+				}
 				use := filepath.ToSlash(opt["--use-file"])
 				if !slices.Contains(c.Paths, use) {
 					return nil, 2, errors.New("select a conflict path")
@@ -391,12 +464,9 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 		if a.key != g.Policy.Owner {
 			return nil, 6, denied
 		}
-		rules, e := readRules(g)
+		rules, e := g.sharedRules()
 		if e != nil {
-			return nil, 1, e
-		}
-		if g.Profile == "obsidian-agent" {
-			rules = append(rules, ".obsidian/")
+			return nil, 2, e
 		}
 		g.Policy.Rules = rules
 		a.sign(&g.Policy)
@@ -407,13 +477,13 @@ func (a *app) localCommand(pos []string, opt options) (result, int, error) {
 }
 func (a *app) status(name string, g *group) result {
 	var inbound []string
-	if a.ssh() {
+	{
 		for key, m := range g.Policy.Members {
-			if key != a.key && a.sshTarget(g, key) == "" {
+			if key != a.key && len(a.routes(g, key)) == 0 {
 				inbound = append(inbound, m.Name)
 			}
 		}
 		slices.Sort(inbound)
 	}
-	return result{"initial": g.Initial, "transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
+	return result{"routing": g.Routing, "actual": g.Actual, "owner": g.Policy.Owner, "initial": g.Initial, "transport": a.cfg.Transport, "inbound_only": inbound, "self": a.key, "folder": name, "id": g.Policy.ID, "path": g.Path, "role": g.Policy.Members[a.key].Role, "files": len(g.Disk), "policy": g.Policy.Serial, "paused": g.Paused, "last_contact": g.Last, "conflicts": g.conflicts(), "pending": g.Pending, "backups": len(g.Backups), "warnings": g.Warnings, "offline": g.Offline, "last_error": g.LastError, "quarantined": len(g.Quarantine), "requests": len(g.Proposals), "members": g.Policy.Members}
 }

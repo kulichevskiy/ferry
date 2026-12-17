@@ -26,6 +26,10 @@ func (a *app) adopt(name string, p *policy, peer string) error {
 		}
 		a.disconnect(name)
 		g.Policy = *p
+		a.remember(g)
+		if e := a.saveBook(); e != nil {
+			return e
+		}
 		if e := a.save(name); e != nil {
 			return e
 		}
@@ -66,7 +70,8 @@ func (a *app) enroll(l link, f frame) error {
 		return denied
 	}
 	address := net.JoinHostPort(host, port)
-	if a.ssh() {
+	if a.ssh() || loopback() && f.Address == "" {
+		// Test clients without a listener must never dial the real default port.
 		// sshd connects from loopback, which is not a return route.
 		address = ""
 	}
@@ -77,6 +82,21 @@ func (a *app) enroll(l link, f frame) error {
 	return l.send(frame{Kind: "pending"})
 }
 func (a *app) requestAccess(ctx context.Context, name string) error {
+	// Approval and a polling join can contend on the owner's group lock.
+	// Retry only a transient refusal with the same request and pinned keys.
+	for attempt := 0; ; attempt++ {
+		e := a.requestAccessOnce(ctx, name)
+		if e == nil || e.Error() != "peer busy" || attempt >= 4 {
+			return e
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(1<<attempt) * 100 * time.Millisecond):
+		}
+	}
+}
+func (a *app) requestAccessOnce(ctx context.Context, name string) error {
 	g := a.groups[name]
 	addr := g.OwnerAddress
 	if a.ssh() && g.SSH != nil {
@@ -84,27 +104,39 @@ func (a *app) requestAccess(ctx context.Context, name string) error {
 	} else if a.ssh() || g.SSH != nil {
 		return errors.New("finish the pending join using its original transport")
 	}
-	l, e := a.dial(ctx, addr, g.OwnerKey)
+	l, e := a.dial(ctx, addr, g.endpointPin())
 	if e != nil {
 		return e
 	}
 	defer l.Close()
-	if e = l.send(frame{Kind: "join", Name: name, Device: a.cfg.Name, Address: a.advertisedAddress(), Request: g.JoinID}); e != nil {
+	msg := frame{Kind: "join", Name: name, Device: a.cfg.Name, Address: a.advertisedAddress(), Request: g.JoinID}
+	if g.Via != "" {
+		msg.Kind = "forward-join"
+		msg.Group = g.OwnerKey
+		msg.Proof = ed25519.Sign(a.secret, admission(g.OwnerKey, l.key, name, request{g.JoinID, a.key, a.cfg.Name, ""}))
+	}
+	if e = l.send(msg); e != nil {
 		return e
 	}
 	f, e := l.recv()
 	if e != nil {
 		return e
 	}
-	g.OwnerKey = l.key
+	if g.Via == "" {
+		g.OwnerKey = l.key
+	}
 	if g.SSH != nil {
 		g.SSH.Key = l.key
 	}
 	if f.Kind == "approved" {
-		if f.Policy == nil || !f.Policy.valid() || f.Policy.Owner != l.key || f.Policy.Members[a.key].Role == "" {
+		if f.Policy == nil || !f.Policy.valid() || f.Policy.Owner != g.OwnerKey || f.Policy.Members[l.key].Role == "" || f.Policy.Members[a.key].Role == "" {
 			return denied
 		}
 		g.Policy = *f.Policy
+		a.remember(g)
+		if e := a.saveBook(); e != nil {
+			return e
+		}
 		g.JoinID = ""
 	} else if f.Kind != "pending" {
 		return denied
@@ -115,6 +147,9 @@ func (a *app) join(name, p, owner string) (result, int, error) {
 	return a.joinPinned(name, p, owner, "")
 }
 func (a *app) joinPinned(name, p, owner, pin string) (result, int, error) {
+	return a.joinAt(name, p, owner, pin, "")
+}
+func (a *app) joinAt(name, p, owner, pin, signer string) (result, int, error) {
 	if owner == "" || p == "" || a.groups[name] != nil || !portable(name) || strings.Contains(name, "/") {
 		return nil, 2, errors.New("join NEW_GROUP PATH --owner HOST")
 	}
@@ -129,6 +164,10 @@ func (a *app) joinPinned(name, p, owner, pin string) (result, int, error) {
 	}
 	g := newGroup(path)
 	g.OwnerKey = pin
+	if signer != "" {
+		g.Via = pin
+		g.OwnerKey = signer
+	}
 	g.Initial = true
 	if a.ssh() {
 		g.SSH = &sshRoute{Target: owner}
@@ -210,6 +249,10 @@ func (a *app) permissions(name, action, arg string, opt options) (result, int, e
 		delete(p.Members, found)
 	}
 	a.sign(p)
+	a.remember(g)
+	if e := a.saveBook(); e != nil {
+		return nil, 1, e
+	}
 	a.notify()
 	return result{"members": p.Members, "policy": p.Serial}, 0, a.save(name)
 }

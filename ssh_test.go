@@ -59,7 +59,7 @@ func TestSSHOptions(t *testing.T) {
 
 // Serve only direct-tcpip channels to one disposable local Ferry listener.
 // The real OpenSSH client must authenticate with a temporary key.
-func testSSH(t *testing.T, dest string) (string, string) {
+func testSSH(t *testing.T, dest string, remote ...device) (string, string) {
 	t.Helper()
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("OpenSSH client unavailable")
@@ -146,6 +146,12 @@ func testSSH(t *testing.T, dest string) (string, string) {
 				defer conn.Close()
 				go ssh.DiscardRequests(req)
 				for ch := range channels {
+					if ch.ChannelType() == "session" && len(remote) == 1 {
+						sshBridgeFixture(ch, remote[0])
+						// Let OpenSSH drain the exit status before closing the transport.
+						_ = conn.Wait()
+						return
+					}
 					var f struct {
 						Target string
 						Port   uint32

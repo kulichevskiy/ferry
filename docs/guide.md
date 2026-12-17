@@ -30,22 +30,20 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
 Check `apt-cache policy ferry` for `https://kulichevskiy.github.io/ferry` and run `ferry version --json`. The APT key fingerprint is `ABEB785281474B2CD0BAA40178D9E67D1F74369E`. Users who verify it separately can inspect the key block in the source file with `gpg --show-keys --fingerprint` before granting system access. Stop if APT reports a signature error.
 
 <a id="wizard"></a>
-### Guided setup
+### Set up from the laptop
 
-Run `ferry version --json` on both devices. Use matching releases from v0.2.0 onward and protocol `ferry/1`. Run the wizard as the user who owns the files. SSH needs a [trusted host key, noninteractive login and forwarding](#ssh). For Tailscale, [connect both devices](#connect) first.
+1. Install Ferry on the laptop, then run `ferry` as the owner of the files. Use the same release on each device. If a service is already running, update it along with the CLI. Keep your existing state and device key. Never initialize two owners for the same folder.
+2. Choose a device name and a folder. Tab completes paths. Check the file count and permissions. Back up existing files separately. Choose **No, start a new sync**, **Connect a device** and a group name. The default name comes from your folder. Review suggested exclusions for Obsidian, code or photos.
+3. Choose an SSH alias or enter `user@host` for a Unix server. The laptop remains the owner. Verify the SSH host key through a trusted channel. Select Homebrew, APT or the signed user binary if installation is needed. APT adds a system source and requires administrative access. The wizard asks separately before creating a forwarding key or enabling Linux linger for operation after logout. Credentials stay with OpenSSH.
+4. Review the remote profile and automatic sync settings. A matching user service can be started on both sides. If you choose manual operation, run `ferry run` on the server in a separate terminal. Leave that process running. For a server already using Tailscale, authorize the SSH loopback listener there with `ferry device alternate on` and check `ferry device`. Choose relay only for a trusted host.
+5. Check both device keys against `ferry identity` on their respective machines. Use **Customize settings** to change the destination, future base, setup permissions or role. Default access is read and write. Use an empty folder for read-only access. Review uploads, downloads and conflicts before connecting. For a populated remote folder verify independent backups and confirm the merge. A changed plan requires another review.
+6. Select the optional round-trip check or use `ferry test GROUP --peer NAME`. This writes reserved temporary files on two writable roots and checks the edited reply. For actual replica and watcher checks follow [Verify](#verify). Run `ferry` again to manage devices, see pending requests and resume an interrupted connection.
 
-```sh
-ferry init
-```
+For direct Tailscale, choose a visible node and wait for its request. Run `ferry` on the other device, select **Join an existing sync**, choose Tailscale and enter the owner and group name. Compare keys and request ID on both devices, grant access and check the first plan. On an existing SSH owner use **Manage devices** to enable the secondary listener if needed. SSH-only clients can choose **Join through an existing member** and supply the independently verified group owner key. The server queues the request until the owner approves. Reopen **Review access or resume setup** after approval. Keep the joining service stopped during that review.
 
-1. **Owner**. Accept the hostname or enter a unique name. Type a local path. Tab completes folder names. Confirm creation if needed. Ferry counts files and subfolders, checks reads and creates and removes a small test file in the root. Resolve access errors before continuing. The final count depends on the group’s ignore rules.
-2. Use the arrows and Enter to **start a new sync**. Choose SSH or Tailscale and confirm a group name. **Set up later** saves a local draft without sharing files. Return with `ferry init`. Back up any existing files independently.
-3. On macOS and Linux, opt into a login service or leave the owner terminal open. If using a service, choose to wait for a request or return with `ferry init` → **Connect a device**. Record the owner's public key. Windows users can run in the foreground and [configure a service separately](#background-service).
-4. **Second device**. Stop its local Ferry service before joining. Run `ferry init`, choose a local folder and **join an existing sync**. Choose the same transport, enter the owner's SSH alias or Tailscale host and supply the owner's group name.
-5. Check the full owner key against the owner terminal over a trusted channel. On the owner, compare the request ID, device name and full key with the second device. Grant read-only or read-write access only if everything matches. If unsure, leave the request pending or reject it.
-6. Review uploads, downloads, backups, conflicts and removals on the second device. Read-only access can replace or remove local files. Confirm the plan to start. Declining leaves the join paused. Run `ferry init` to review again after an interruption or a plan change. Use `ferry status` and [verify both directions](#verify).
+Use **Manage devices** for routes, access, per-device base folders and trust. **Ask** requires local approval. A trusted base can receive new direct subfolders only. Review existing folders separately. Selecting a known offline device queues a share. A writable storage member can exchange files without the owner. For a private group, enable relay hosting on the intermediary and relay use on both clients. Both must already share an active group with the intermediary. Only grant the private group to the two endpoints. Select **Connection preference** on each. Relay requires both online. No relay payload is saved on the intermediary. A server explicitly added to a group keeps a readable copy.
 
-A repeat run keeps the device key and transport. Use `ferry run` for foreground sync or [manage your existing service](#background-service). Restart a service after upgrading its binary. If a previously working setup uses another transport, review [the migration steps](#ssh) first. See `ferry help init` for scripted use. The manual commands below are an alternative to the wizard.
+**Folder settings** controls exclusions and local retention (30 days by default, or `forever`). Inspect excluded files before sharing. Only enable trusted plugins. **Check Ferry** shows attention events and repair plans. User sessions can show desktop alerts. Headless systems can use `ferry events --json`. Use `ferry --help` and `ferry help connect` for scripts. The following manual instructions include the traditional workflow where the joining computer can reach the owner.
 
 <a id="direct"></a>
 ### Direct download for macOS and Linux
@@ -60,8 +58,8 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
   trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
   cd "$work"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.2.0/install.sh -o install.sh
-  hash=e14c4d1ee1aa252e53af81261fe75c4a60aaf57c9cbcb1bf7c5a7a07cf49642d
+    https://github.com/kulichevskiy/ferry/releases/download/v0.3.0/install.sh -o install.sh
+  hash=7ca49063ac25d8586de3d90c18fea8cc4daf3efd8a4728ca81489dce0006010c
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -71,7 +69,7 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
 )
 ```
 
-Continue only after a successful install. Expect `v0.2.0` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
+Continue only after a successful install. Expect `v0.3.0` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -82,15 +80,15 @@ ferry help start
 
 ### Windows x64 · PowerShell
 
-Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.2.0/ferry-v0.2.0-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.2.0). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
+Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.3.0/ferry-v0.3.0-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.0). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $zip = "ferry-v0.2.0-windows-amd64.zip"
-  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.2.0 release page").Trim()
+  $zip = "ferry-v0.3.0-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.3.0 release page").Trim()
   if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
-  $bin = Join-Path $HOME "Ferry-v0.2.0"
+  $bin = Join-Path $HOME "Ferry-v0.3.0"
   if (Test-Path $bin) { throw "Choose a new directory" }
   Expand-Archive -LiteralPath $zip -DestinationPath $bin
   $env:Path = "$bin;$env:Path"
@@ -527,7 +525,7 @@ Restart `ferry run` or `ferry service start`. Check `ferry version --json`, `fer
 
 On macOS and Linux, add `--replace` to the `sh install.sh` line in the verified installation block for an upgrade. For a custom location also pass `--bin DIR`. On Windows extract into a fresh directory and check which executable runs.
 
-For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.2.0) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
+For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.0) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
 
 ### Custom builds
 

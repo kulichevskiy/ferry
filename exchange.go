@@ -153,6 +153,7 @@ func (a *app) integrate(name string, peer string, f frame) error {
 			}
 		}
 	}
+	a.deliver(name, peer, f)
 	if g.Policy.Owner == a.key && f.Pending != nil && g.writable(peer) {
 		if g.Proposals == nil {
 			g.Proposals = map[string]*deletion{}
@@ -205,6 +206,15 @@ func (a *app) disconnect(name string) {
 	}
 }
 func (a *app) incoming(l link, first frame) error {
+	if first.Kind == "offer" {
+		return a.receiveOffer(l, first)
+	}
+	if first.Kind == "probe" {
+		return a.answerProbe(l, first)
+	}
+	if first.Kind == "forward-join" {
+		return a.queueRequest(l, first)
+	}
 	if first.Kind == "join" {
 		return a.enroll(l, first)
 	}
@@ -252,7 +262,7 @@ func (a *app) incoming(l link, first frame) error {
 	if e := a.refresh(name); e != nil {
 		return e
 	}
-	ours := a.manifest(name)
+	ours := a.carry(name, l.key, a.manifest(name))
 	var theirs frame
 	e := a.transfer(name, l, ours, func() error {
 		if err := l.send(ours); err != nil {
@@ -346,18 +356,14 @@ type transfer struct {
 func (a *app) exchange(ctx context.Context, name, key string, opt options) (transfer, error) {
 	var t transfer
 	g := a.groups[name]
-	addr := g.Policy.Members[key].Address
-	if a.ssh() {
-		addr = a.sshTarget(g, key)
-	} else if addr == "" && key == g.Policy.Owner {
-		addr = g.OwnerAddress
-	}
+	route := a.routes(g, key)
+	var used string
 	var l link
 	var theirs frame
 	header := frame{Kind: "sync", Address: a.advertisedAddress(), Group: g.Policy.ID, Policy: freeze(g.Policy)}
 	e := a.networkWait(func() error {
 		var err error
-		l, err = a.dial(ctx, addr, key)
+		l, used, err = a.openRoute(ctx, route, key)
 		if err != nil {
 			return fmt.Errorf("%w: %w", unreachable, err)
 		}
@@ -399,7 +405,7 @@ func (a *app) exchange(ctx context.Context, name, key string, opt options) (tran
 			return t, e
 		}
 	}
-	ours := a.manifest(name)
+	ours := a.carry(name, l.key, a.manifest(name))
 	ours.Need = need
 	e = a.transfer(name, l, ours, func() error {
 		if err := l.send(ours); err != nil {
@@ -432,6 +438,10 @@ func (a *app) exchange(ctx context.Context, name, key string, opt options) (tran
 	if e != nil {
 		return t, e
 	}
+	if g.Actual == nil {
+		g.Actual = map[string]string{}
+	}
+	g.Actual[key] = used
 	return t, a.integrate(name, key, theirs)
 }
 
@@ -481,6 +491,9 @@ func (a *app) synchronize(name string, opt options) (result, int, error) {
 			return result{"request": g.JoinID, "status": "awaiting approval"}, 5, nil
 		}
 	}
+	if opt["--dry-run"] == "" && len(g.Offers) > 0 {
+		a.sendOffers(ctx, name)
+	}
 	if !g.Initial && opt["--dry-run"] == "" {
 		if e := a.refresh(name); e != nil {
 			return nil, 1, e
@@ -511,14 +524,14 @@ func (a *app) synchronize(name string, opt options) (result, int, error) {
 		retry := []string{}
 		for _, key := range peers {
 			m, ok := g.Policy.Members[key]
-			if !ok || key == a.key {
+			if !ok || key == a.key || opt["only"] != "" && opt["only"] != key {
 				continue
 			}
-			if a.ssh() && a.sshTarget(g, key) == "" {
+			if len(a.routes(g, key)) == 0 {
 				inboundOnly = append(inboundOnly, m.Name)
 				continue
 			}
-			if g.Initial && g.Policy.Owner != a.key && key != g.Policy.Owner {
+			if g.Initial && g.Policy.Owner != a.key && key != g.firstPeer() {
 				offline[m.Name] = "initial sync requires owner"
 				retry = append(retry, key)
 				continue

@@ -91,6 +91,7 @@ func (a *app) serve(ctx context.Context, ln net.Listener, auto bool) error {
 		})
 	}
 	start(ipc, a.control)
+	wg.Go(func() { a.links(ctx) })
 	// Keep the control socket and file watcher available while Tailscale is offline.
 	wg.Go(func() {
 		ticker := time.NewTicker(5 * time.Second)
@@ -145,6 +146,7 @@ func (a *app) serve(ctx context.Context, ln net.Listener, auto bool) error {
 		}
 	})
 	if auto {
+		wg.Go(func() { a.notifications(ctx) })
 		wg.Go(func() { a.watch(ctx) })
 	}
 	<-ctx.Done()
@@ -183,7 +185,7 @@ func (a *app) watch(ctx context.Context) {
 	// A single SSH route carries updates in both directions. Poll for edits
 	// made by a peer that cannot open its own return connection.
 	var poll <-chan time.Time
-	if a.ssh() {
+	{
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
 		poll = t.C
@@ -230,7 +232,7 @@ func (a *app) watch(ctx context.Context) {
 			lastNetwork = next
 			a.mu.Lock()
 			for _, g := range a.groups {
-				if len(g.Offline) > 0 || g.LastError != "" || g.Pending != nil || g.Initial {
+				if len(g.Offers) > 0 || len(g.Mail) > 0 || len(g.Offline) > 0 || g.LastError != "" || g.Pending != nil || g.Initial {
 					needed = true
 				}
 				for key := range g.Policy.Members {

@@ -58,13 +58,16 @@ func (a *app) rule(name, p string) string {
 	if fold(p) == ".ferryignore" || strings.HasPrefix(fold(path.Base(p)), ".ferry-tmp-") {
 		return "reserved"
 	}
-	if r := match(defaults, p); r != "" && match(a.cfg.Allow[name], p) == "" {
+	if r := builtIn(a.groups[name].Policy.Rules, p); r != "" && match(a.cfg.Allow[name], p) == "" {
 		return r
 	}
 	if r := match(a.groups[name].Policy.Rules, p); r != "" {
 		return r
 	}
-	return match(a.cfg.Ignore[name], p)
+	if r := match(a.cfg.Ignore[name], p); r != "" {
+		return r
+	}
+	return match(a.groups[name].LocalRules, p)
 }
 
 var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])([.]|$)`)
@@ -142,7 +145,8 @@ type cachedFile struct {
 	hash string
 }
 
-func (a *app) snapshot(name string) (map[string]entry, error) {
+func (a *app) snapshot(name string) (map[string]entry, error) { return a.readSnapshot(name, true) }
+func (a *app) readSnapshot(name string, store bool) (map[string]entry, error) {
 	g := a.groups[name]
 	r, e := openRoot(g)
 	if e != nil {
@@ -199,7 +203,7 @@ func (a *app) snapshot(name string) (map[string]entry, error) {
 		if h == "" {
 			return errors.New("file disappeared during scan")
 		}
-		if !a.has(h) {
+		if store && !a.has(h) {
 			f, e := r.Open(p)
 			if e != nil {
 				return e

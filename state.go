@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +30,7 @@ const write = "read-write"
 
 type result map[string]any
 type config struct {
+	session       string
 	Transport     string            `yaml:"transport"`
 	SSHConfig     string            `yaml:"ssh_config,omitempty"`
 	SSHPeers      map[string]string `yaml:"ssh_peers,omitempty"`
@@ -74,6 +77,15 @@ type deletion struct {
 	Blocked bool
 }
 type group struct {
+	Retention  *int
+	LocalRules []string
+	Offers     map[string]string
+	Mail       map[string]forwardedRequest
+	Removals   map[string]forwardedRemoval
+	Routing    routePreference
+	Via        string
+	Actual     map[string]string
+
 	SSH                                          *sshRoute `json:",omitempty"`
 	Profile                                      string
 	Offline                                      map[string]string
@@ -96,6 +108,12 @@ type group struct {
 	Paused, Initial                              bool
 }
 type app struct {
+	errorsSince map[string]time.Time
+	rendezvous  map[string]chan rendezvousPipe
+	altAddress  string
+
+	book deviceBook
+
 	// Reuse the LocalAPI connection pool for status polling and inbound checks.
 	tailscale local.Client
 	// Only the interactive joiner holding the exclusive device lock sets these.
@@ -256,6 +274,11 @@ func (a *app) load() error {
 	if e != nil {
 		return e
 	}
+	e = a.loadBook()
+	migrateDevices := e == sql.ErrNoRows
+	if e != nil && !migrateDevices {
+		return e
+	}
 	rows, e := db.Query("SELECT name,state FROM folders")
 	if e != nil {
 		return e
@@ -273,7 +296,21 @@ func (a *app) load() error {
 		}
 		a.groups[name] = &g
 	}
-	return rows.Err()
+	if e = rows.Err(); e != nil || !migrateDevices {
+		return e
+	}
+	if e = rows.Close(); e != nil {
+		return e
+	}
+	// Older installations already pinned these members through signed policies.
+	// Import once, so future explicit disconnects or route choices stay in force.
+	for _, name := range slices.Sorted(maps.Keys(a.groups)) {
+		g := a.groups[name]
+		if g.Policy.Members[a.key].Role != "" && g.Policy.valid() {
+			a.remember(g)
+		}
+	}
+	return a.saveBook()
 }
 func (a *app) save(name string) error {
 	g := a.groups[name]

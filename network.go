@@ -82,7 +82,7 @@ func (a *app) endpoint(ctx context.Context, addr string) (string, error) {
 		}
 		return net.JoinHostPort(host, port), nil
 	}
-	n, e := a.inspect(ctx)
+	n, e := a.tailnet(ctx)
 	if e != nil {
 		return "", e
 	}
@@ -156,6 +156,10 @@ func (a *app) tlsConfig(pin string) (*tls.Config, error) {
 }
 
 type frame struct {
+	Mail     map[string]forwardedRequest `json:",omitempty"`
+	Removals map[string]forwardedRemoval `json:",omitempty"`
+	Refused  []string                    `json:",omitempty"`
+
 	Proof                                              []byte
 	Kind, Name, Group, Request, Address, Device, Error string
 	Policy                                             *policy
@@ -204,6 +208,9 @@ func (l link) recv() (frame, error) {
 	return f, nil
 }
 func (a *app) dial(ctx context.Context, addr, pin string) (link, error) {
+	return a.dialDirect(ctx, addr, pin, a.ssh())
+}
+func (a *app) dialDirect(ctx context.Context, addr, pin string, ssh bool) (link, error) {
 	cfg, e := a.tlsConfig(pin)
 	if e != nil {
 		return link{}, e
@@ -211,7 +218,7 @@ func (a *app) dial(ctx context.Context, addr, pin string) (link, error) {
 	var raw net.Conn
 	var handshake context.Context
 	var cancel context.CancelFunc
-	if a.ssh() {
+	if ssh {
 		raw, e = a.dialSSH(ctx, addr)
 		handshake, cancel = context.WithTimeout(ctx, 10*time.Second)
 	} else {
@@ -229,7 +236,7 @@ func (a *app) dial(ctx context.Context, addr, pin string) (link, error) {
 	conn := tls.Client(raw, cfg)
 	if e = conn.HandshakeContext(handshake); e != nil {
 		raw.Close()
-		if a.ssh() && !errors.Is(e, denied) {
+		if ssh && !errors.Is(e, denied) {
 			return link{}, fmt.Errorf("SSH tunnel or Ferry handshake failed (check known_hosts, login, forwarding and listener): %w", e)
 		}
 		return link{}, e
@@ -240,14 +247,18 @@ func (a *app) dial(ctx context.Context, addr, pin string) (link, error) {
 	return link{conn, peerKey(conn.ConnectionState())}, nil
 }
 func (a *app) accept(ctx context.Context, raw net.Conn) {
+	a.acceptVia(ctx, raw, a.ssh(), "")
+}
+func (a *app) acceptVia(ctx context.Context, raw net.Conn, local bool, relay string) {
+	via := relay != ""
 	defer raw.Close()
 	raw.SetDeadline(time.Now().Add(10 * time.Second))
-	if a.ssh() {
+	if !via && local {
 		addr, ok := raw.RemoteAddr().(*net.TCPAddr)
 		if !ok || !addr.IP.IsLoopback() {
 			return
 		}
-	} else if !loopback() {
+	} else if !via && !loopback() {
 		who, e := a.tailscale.WhoIs(ctx, raw.RemoteAddr().String())
 		if e != nil || who.Node == nil {
 			return
@@ -266,6 +277,13 @@ func (a *app) accept(ctx context.Context, raw net.Conn) {
 	if e != nil {
 		return
 	}
+	if via && f.Kind != "sync" && f.Kind != "probe" && f.Kind != "offer" {
+		return
+	}
+	if f.Kind == "relay-wait" || f.Kind == "relay-open" {
+		a.relayStream(ctx, l, f)
+		return
+	}
 	if f.Kind == "hello" {
 		l.send(frame{Kind: "hello", Device: a.cfg.Name})
 		return
@@ -275,6 +293,17 @@ func (a *app) accept(ctx context.Context, raw net.Conn) {
 		return
 	}
 	defer a.mu.Unlock()
+	if f.Kind == "sync" || f.Kind == "probe" {
+		for _, g := range a.groups {
+			if g.Policy.ID != f.Group {
+				continue
+			}
+			if via && g.Routing.Mode == "direct" || g.Routing.Mode == "relay" && (!via || g.Routing.Via != relay) {
+				l.send(frame{Error: "route disabled"})
+				return
+			}
+		}
+	}
 	raw.SetDeadline(time.Now().Add(6 * time.Minute))
 	if e = a.incoming(l, f); e != nil {
 		msg := "peer failed to apply changes"

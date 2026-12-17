@@ -92,3 +92,7 @@ func (w *wizard) offerService() (bool, error) {
 	w.info("Use ferry help service for Windows service account permissions.")
 	return false, nil
 }
+
+func ensureService(home string) error {
+	return errors.New("use ferry help service for Windows service account setup")
+}

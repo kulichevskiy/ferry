@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func serviceDefinition(home, act string) (string, string, *exec.Cmd, error) {
@@ -157,4 +158,33 @@ func (w *wizard) offerService() (bool, error) {
 		return false, fmt.Errorf("service installed but startup failed: %w. See ferry help service", e)
 	}
 	return true, nil
+}
+
+func ensureService(home string) error {
+	if loopback() {
+		return errors.New("service changes disabled in loopback")
+	}
+	w := wizard{home: home}
+	if w.running() {
+		return nil
+	}
+	installed, e := existingService(home)
+	if e != nil {
+		return e
+	}
+	if !installed {
+		if e = service(home, []string{"install"}); e != nil {
+			return e
+		}
+	}
+	if e = service(home, []string{"start"}); e != nil {
+		return e
+	}
+	for range 60 {
+		if w.running() {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return errors.New("check ferry doctor. Service not ready")
 }

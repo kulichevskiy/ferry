@@ -139,26 +139,41 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 	if err != nil {
 		return err
 	}
-	choice, err := w.choose("Is this folder already shared through Ferry?", "No, start a new sync", "Yes, join an existing sync")
+	choice, err := w.choose("Is this folder already shared through Ferry?", "No, start a new sync", "Yes, join an existing sync", "Join through an existing member")
 	if err != nil {
 		return err
 	}
-	joining := choice == 1
+	joining := choice != 0
 	if joining && w.running() {
 		return errors.New("stop ferry run or the local Ferry service before joining, then run ferry init again to review the first sync")
 	}
-	if !existing {
-		items := []string{"SSH", "Tailscale"}
-		if !joining {
-			items = append(items, "Set up later")
+	connectNow, waitNow := false, false
+	if !joining {
+		i, e := w.choose("How would you like to continue?", "Connect a device", "Wait for an access request", "Set up later")
+		if e != nil {
+			return e
 		}
-		i, err := w.choose("How will the devices connect?", items...)
-		if err != nil {
-			return err
+		connectNow = i == 0
+		waitNow = i == 1
+		if !existing {
+			cfg.Transport = transportSSH
+			if i == 2 {
+				cfg.Transport = ""
+			}
 		}
-		cfg.Transport = []string{transportSSH, transportTailscale, ""}[i]
-	} else {
-		w.info("Using the existing connection setting for all folders · " + cfg.Transport)
+		if waitNow && !existing {
+			transport, e := w.choose("Receive requests over", "Tailscale", "SSH to this computer")
+			if e != nil {
+				return e
+			}
+			cfg.Transport = []string{transportTailscale, transportSSH}[transport]
+		}
+	} else if !existing {
+		i, e := w.choose("Reach the other device via", "SSH", "Tailscale")
+		if e != nil {
+			return e
+		}
+		cfg.Transport = []string{transportSSH, transportTailscale}[i]
 	}
 	var target string
 	if joining {
@@ -234,20 +249,40 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 		w.ok("Created a private device key for " + cfg.Name)
 	}
 	if joining {
+		if choice == 2 {
+			owner, e := w.ask("Verified public key of the group owner", "", false)
+			if e != nil {
+				return e
+			}
+			if !validHash(owner) {
+				return errors.New("invalid owner key")
+			}
+			return w.joinThrough(name, report.path, target, owner)
+		}
 		return w.join(name, report.path, target)
+	}
+	profile, e := w.profile(report.path)
+	if e != nil {
+		return e
 	}
 	var added struct {
 		Files    int
 		Warnings []string
 	}
-	if err = w.wait("Indexing files…", func() error { return w.call(&added, "add", name, report.path) }); err != nil {
+	if err = w.wait("Indexing files…", func() error { return w.call(&added, "add", name, report.path, "--profile", profile) }); err != nil {
 		return err
 	}
 	w.ok(fmt.Sprintf("Group %s ready · %s indexed", name, counted(added.Files, "file")))
 	if len(added.Warnings) > 0 {
 		w.warn(fmt.Sprintf("Skipped %d items. Inspect ferry status before granting access.", len(added.Warnings)))
 	}
-	return w.owner(name)
+	if connectNow {
+		return w.pickDevice(name)
+	}
+	if waitNow {
+		return w.owner(name)
+	}
+	return nil
 }
 
 func validGroup(n string) bool {
@@ -285,7 +320,18 @@ func (w *wizard) reviewRequest(name string, r request) error {
 	}
 	// Revalidate the exact request under the daemon's lock. An older daemon
 	// will reject this internal command instead of approving by ID alone.
-	b, code := forward(w.home, []string{"setup-decision", name, r.ID}, options{"key": r.Key, "device": r.Name, "role": role})
+	var b []byte
+	var code int
+	if w.running() {
+		b, code = forward(w.home, []string{"setup-decision", name, r.ID}, options{"key": r.Key, "device": r.Name, "role": role})
+	} else {
+		app, e := openApp(w.home)
+		if e != nil {
+			return e
+		}
+		defer app.close()
+		b, code = app.command([]string{"setup-decision", name, r.ID}, options{"key": r.Key, "device": r.Name, "role": role})
+	}
 	if code != 0 {
 		var msg struct{ Error string }
 		_ = json.Unmarshal(b, &msg)
