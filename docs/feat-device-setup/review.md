@@ -17,3 +17,7 @@ Two issues fixed during integration (R2, high). An empty plan value could fall t
 ## Integration recheck
 
 Same base and local HEAD, product snapshot a512e55ab9682c0374fda2239983a905fc6d32456d91500fb4d63d51ea64d249 using the same diff method. O1/R2 rechecked. Approval concurrent with polling could cause a transient busy response and interrupt setup (medium). The bounded retry in membership.go preserves the pinned identity and request ID and exits on rejection or cancellation. The disposable SSH fixture in connect_test.go and ssh_test.go now drains input and lets the client receive the exit status. Rechecked standards and correctness for this delta, including diagnostic output restricted to interactive and isolated SSH runs. Both local passes stand for this revised snapshot.
+
+## Review round 1 delta
+
+From 75253be93539aaf884de7cbc111938c67a8383e1. Product snapshot f8566e9807e96e4317d93d79d9bddd0d9c0a4714f9555d2d057c65a240116a85 against the same merge base, excluding task records. R2 and R3 pass locally after reproducing both P2 findings. A Tailscale-only listener in connect.go previously allowed an unusable grant. The remote now checks listener state and the caller proves SSH and pinned TLS before handing over a signed membership. A replaced trust directory could pass the former devices.go plan. Local and SSH setup now persist the exact directory identity reviewed. Rechecked path checks, key validation, stale-plan rejection, terminal and agent guidance against project standards. No further local blockers for the delta. Fresh remote review required.

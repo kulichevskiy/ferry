@@ -17,7 +17,9 @@ func (w *wizard) reviewAction(question string, args ...string) error {
 	if e := w.call(&plan, append(args, "--dry-run")...); e != nil {
 		return e
 	}
-	if plan.Path != "" {
+	if len(args) > 0 && args[0] == "trust" {
+		w.info("Setup permission · " + plan.Path)
+	} else if plan.Path != "" {
 		w.info(fmt.Sprintf("%s · %d local files", plan.Path, plan.Files))
 	}
 	ok, e := w.confirm(question)

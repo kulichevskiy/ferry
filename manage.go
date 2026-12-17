@@ -88,27 +88,11 @@ func (a *app) deviceCommand(pos []string, opt options) (result, int, error) {
 	d := a.book.Devices[id]
 	switch pos[0] {
 	case "trust":
-		path := opt["--path"]
-		if path == "" {
-			return nil, 2, errors.New("choose ask or a dedicated folder")
-		}
-		if e := validBase(path); e != nil {
+		base, e := a.resolveTrust(opt["--path"])
+		if e != nil {
 			return nil, 2, e
 		}
-		if path != "ask" {
-			canonical, e := filepath.EvalSymlinks(expand(path))
-			home, _ := os.UserHomeDir()
-			if e != nil || overlaps(canonical, a.home) || canonical == home || filepath.Dir(canonical) == canonical {
-				return nil, 2, errors.New("use an existing dedicated directory outside state")
-			}
-			st, e := os.Stat(canonical)
-			if e != nil || !st.IsDir() {
-				return nil, 2, errors.New("invalid trust directory")
-			}
-			path = canonical
-		}
-		d.Trust = path
-		d.TrustID = fileIdentity(path)
+		return a.grantTrust(id, base)
 	case "disconnect":
 		for _, g := range a.groups {
 			if g.Policy.Members[id].Role != "" && g.Policy.Owner != a.key {
@@ -207,6 +191,38 @@ func (a *app) deviceCommand(pos []string, opt options) (result, int, error) {
 	default:
 		return nil, 2, errors.New("unknown device action")
 	}
+	a.book.Devices[id] = d
+	a.notify()
+	return result{"key": id, "device": d}, 0, a.saveBook()
+}
+
+type trustDirectory struct{ Path, ID string }
+
+func (a *app) resolveTrust(path string) (trustDirectory, error) {
+	if path == "ask" {
+		return trustDirectory{Path: "ask"}, nil
+	}
+	if path == "" || validBase(path) != nil {
+		return trustDirectory{}, errors.New("choose ask or a dedicated absolute folder")
+	}
+	canonical, e := filepath.EvalSymlinks(expand(path))
+	home, _ := os.UserHomeDir()
+	home, _ = filepath.EvalSymlinks(home)
+	state, err := filepath.EvalSymlinks(a.home)
+	if e != nil || err != nil || overlaps(canonical, state) || canonical == home || filepath.Dir(canonical) == canonical {
+		return trustDirectory{}, errors.New("use an existing dedicated directory outside state")
+	}
+	st, e := os.Lstat(canonical)
+	id := fileIdentity(canonical)
+	if e != nil || !st.IsDir() || id == "" {
+		return trustDirectory{}, errors.New("invalid trust directory")
+	}
+	return trustDirectory{canonical, id}, nil
+}
+
+func (a *app) grantTrust(id string, base trustDirectory) (result, int, error) {
+	d := a.book.Devices[id]
+	d.Trust, d.TrustID = base.Path, base.ID
 	a.book.Devices[id] = d
 	a.notify()
 	return result{"key": id, "device": d}, 0, a.saveBook()

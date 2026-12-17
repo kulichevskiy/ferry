@@ -65,6 +65,16 @@ func TestSSHOwnerConnect(t *testing.T) {
 	a.cmd(0, "add", "notes", a.root)
 	_, port, _ := net.SplitHostPort(addr)
 	path := filepath.Join(b.root, "folder with ' and $stuff")
+	wrongPort := "1"
+	if port == wrongPort {
+		wrongPort = "2"
+	}
+	wrong := []string{"connect", "ferry-test:" + wrongPort, "--path", path}
+	preview := a.cmd(0, append(wrong, "--dry-run")...)
+	a.cmd(3, append(wrong, "--apply-plan", preview["plan"].(string))...)
+	if len(b.cmd(0, "status")["folders"].(map[string]any)) != 0 || len(a.cmd(0, "status", "notes")["members"].(map[string]any)) != 1 {
+		t.Fatal("data path failed after granting access")
+	}
 	args := []string{"connect", "ferry-test:" + port, "--path", path}
 	plan := a.cmd(0, append(args, "--dry-run")...)
 	if plan["send"] != float64(1) || plan["files"] != float64(0) {
@@ -218,4 +228,55 @@ func TestUpgradeDeviceBook(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(fresh.home, "device.key")); !os.IsNotExist(err) {
 		t.Fatal("unsupported unattended init wrote a key")
 	}
+}
+
+func TestSSHListenerPreflight(t *testing.T) {
+	t.Setenv("FERRY_NETWORK", "loopback")
+	d := newDevice(t, "storage")
+	a, e := openApp(d.home)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer a.close()
+	a.address = "100.64.0.2:7417"
+	q := setupRequest{Action: "preview", Group: "notes", Path: d.root, Owner: strings.Repeat("a", 64)}
+	if _, _, e = a.bridgeCommand(string(encode(q))); e == nil || !strings.Contains(e.Error(), "alternate on") {
+		t.Fatal("management accepted an unavailable loopback listener", e)
+	}
+	a.book.Alternate = true
+	a.altAddress = "127.0.0.1:7417"
+	if _, _, e = a.bridgeCommand(string(encode(q))); e != nil {
+		t.Fatal(e)
+	}
+	a.book.Alternate = false
+	q.Action = "attach"
+	if _, _, e = a.bridgeCommand(string(encode(q))); e == nil || !strings.Contains(e.Error(), "alternate on") {
+		t.Fatal("disabled before attach", e)
+	}
+}
+
+func TestTrustPlansBindDirectory(t *testing.T) {
+	_, d := pair(t, "--read-write")
+	base := t.TempDir()
+	path := filepath.Join(base, "trusted")
+	if e := os.Mkdir(path, 0700); e != nil {
+		t.Fatal(e)
+	}
+	args := []string{"trust", "mac", "--path", path}
+	plan := d.cmd(0, append(args, "--dry-run")...)
+	if e := os.Rename(path, filepath.Join(base, "original")); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Mkdir(path, 0700); e != nil {
+		t.Fatal(e)
+	}
+	d.cmd(5, append(args, "--apply-plan", plan["plan"].(string))...)
+	if d.cmd(0, "device", "mac")["device"].(map[string]any)["Trust"] != "" {
+		t.Fatal("replacement trusted")
+	}
+	fresh := d.cmd(0, append(args, "--dry-run")...)
+	if fresh["path"] == nil || fresh["directory_id"] == plan["directory_id"] {
+		t.Fatal("missing directory identity")
+	}
+	d.cmd(0, append(args, "--apply-plan", fresh["plan"].(string))...)
 }

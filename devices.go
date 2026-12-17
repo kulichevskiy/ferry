@@ -232,8 +232,27 @@ func (a *app) plannedCommand(pos []string, opt options) (result, int, error) {
 			return nil, 1, e
 		}
 	}
-	plan := hash(encode([]any{version, a.key, pos, flags, a.book, state, loc.Stamp, settings}))
+	var trust trustDirectory
+	var recipient string
+	if action == "trust" {
+		if len(pos) != 2 {
+			return nil, 2, errors.New("trust DEVICE --path ask|DIRECTORY")
+		}
+		var e error
+		recipient, e = a.deviceKey(pos[1])
+		if e != nil {
+			return nil, 2, e
+		}
+		trust, e = a.resolveTrust(flags["--path"])
+		if e != nil {
+			return nil, 5, e
+		}
+	}
+	plan := hash(encode([]any{version, a.key, pos, flags, a.book, state, loc.Stamp, settings, trust}))
 	out := result{"plan": plan, "command": pos, "options": flags, "device": a.cfg.Name}
+	if action == "trust" {
+		out["path"], out["directory_id"] = trust.Path, trust.ID
+	}
 	if settings != nil {
 		out["preview"] = settings
 	}
@@ -246,6 +265,10 @@ func (a *app) plannedCommand(pos []string, opt options) (result, int, error) {
 	}
 	if opt["--apply-plan"] != plan {
 		return nil, 5, errors.New("plan changed. Review again")
+	}
+	if action == "trust" {
+		// Save exactly the identity that was checked, without following the path again.
+		return a.grantTrust(recipient, trust)
 	}
 	return a.localCommand(pos, opt)
 }

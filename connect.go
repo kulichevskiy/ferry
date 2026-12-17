@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,21 +136,24 @@ func (a *app) bridgeCommand(payload string) (result, int, error) {
 	if e != nil {
 		return nil, 1, e
 	}
-	var trustPath string
-	if q.Trust != "" && q.Trust != "ask" {
-		if e := validBase(q.Trust); e != nil {
+	if !a.ssh() && (!a.book.Alternate || !strings.HasPrefix(a.altAddress, "127.0.0.1:")) {
+		return nil, 5, errors.New("SSH needs a loopback listener. On the remote Tailscale device, review and run ferry device alternate on, then check ferry device before retrying")
+	}
+	if !a.ssh() {
+		loc.Running = a.altAddress != ""
+	} else if addr, _, _ := net.SplitHostPort(a.address); addr != "127.0.0.1" {
+		loc.Running = false
+	}
+	if q.Action == "attach" && !loc.Running {
+		return nil, 5, errors.New("remote SSH listener is unavailable. Start Ferry and review the plan again")
+	}
+	var trust trustDirectory
+	if q.Trust != "" {
+		trust, e = a.resolveTrust(q.Trust)
+		if e != nil {
 			return nil, 2, e
 		}
-		trustPath, e = filepath.EvalSymlinks(expand(q.Trust))
-		home, _ := os.UserHomeDir()
-		if e != nil || trustPath == home || filepath.Dir(trustPath) == trustPath || overlaps(trustPath, a.home) {
-			return nil, 2, errors.New("choose an existing dedicated directory for trusted setup")
-		}
-		st, e := os.Stat(trustPath)
-		if e != nil || !st.IsDir() {
-			return nil, 2, errors.New("invalid trust directory")
-		}
-		loc.Stamp = hash(encode([]string{loc.Stamp, trustPath, fileIdentity(trustPath)}))
+		loc.Stamp = hash(encode([]any{loc.Stamp, trust}))
 	}
 	if q.Action == "attach" {
 		p := q.Policy
@@ -201,12 +205,7 @@ func (a *app) bridgeCommand(payload string) (result, int, error) {
 		d := a.book.Devices[q.Owner]
 		d.Name = p.Members[q.Owner].Name
 		if q.Trust != "" {
-			d.Trust = q.Trust
-			d.TrustID = ""
-			if trustPath != "" {
-				d.Trust = trustPath
-				d.TrustID = fileIdentity(trustPath)
-			}
+			d.Trust, d.TrustID = trust.Path, trust.ID
 		}
 		a.book.Devices[q.Owner] = d
 		if e = a.saveBook(); e != nil {
@@ -338,6 +337,15 @@ func (a *app) connect(args []string, opt options) (result, int, error) {
 	if !loc.Running {
 		return out, 5, errors.New("start the remote Ferry service or ferry run first")
 	}
+	// Test the actual data path (including the selected port and pinned key)
+	// before handing a signed membership to the management channel.
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	l, e := a.dialDirect(ctx, host, loc.Key, true)
+	if e != nil {
+		return out, 3, fmt.Errorf("cannot reach the remote Ferry listener over SSH. Check forwarding and the Ferry port: %w", e)
+	}
+	l.Close()
 	p := freeze(g.Policy)
 	if _, ok := p.Members[loc.Key]; !ok {
 		p.Members[loc.Key] = member{loc.Device, "", role}

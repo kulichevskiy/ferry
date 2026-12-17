@@ -7,6 +7,8 @@ func init() {
               [--relay] (--dry-run | --apply-plan ID) [--json]
 
 On the owner, add a running SSH peer without accepting incoming SSH.
+A remote Tailscale profile needs an active loopback listener. Review
+ferry device alternate on there before connecting.
 Use a trusted management login. The default destination is ~/GROUP
 under the remote account. Quote a literal tilde in the shell.
 Use a fresh folder for read-only access. Other folders merge both ways.
@@ -75,7 +77,9 @@ Inspect actual routes with ferry status GROUP --json.`,
 		"trust": `ferry trust DEVICE --path ask|ABSOLUTE_DIRECTORY
 Set local remote-setup permission for a known owner. Default is ask.
 Only new direct subfolders within a dedicated directory can be created
-automatically. Existing directories need separate acceptance.`,
+automatically. Existing directories need separate acceptance.
+Review the resolved path and directory_id with --dry-run --json.
+Use --apply-plan ID for the same directory.`,
 		"invite": `ferry invite GROUP DEVICE (--read-write | --read-only) [--json]
 Grant this paired device access now and queue a folder invitation.
 Run ferry sync GROUP or leave the service running for delivery.
