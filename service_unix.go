@@ -31,6 +31,11 @@ func serviceDefinition(home, act string) (string, string, *exec.Cmd, error) {
 	if _, e = os.Stat(filepath.Join(home, "config.yaml")); e != nil {
 		return "", "", nil, e
 	}
+	return renderService(user, home, bin, act)
+}
+
+// The uninstaller also checks older definitions against the exact template.
+func renderService(user, home, bin, act string) (string, string, *exec.Cmd, error) {
 	if strings.ContainsAny(bin+home, "\n\r") {
 		return "", "", nil, errors.New("invalid service path")
 	}
@@ -120,9 +125,15 @@ func service(home string, argv []string) error {
 	} else if cmd == nil {
 		return errors.New("unknown service operation")
 	}
+	return runServiceCommand(file, act, cmd)
+}
+
+func runServiceCommand(file, act string, cmd *exec.Cmd) error {
 	if cmd != nil {
 		if b, e := cmd.CombinedOutput(); e != nil {
-			if !(act == "uninstall" && runtime.GOOS == "darwin" && strings.Contains(string(b), "Could not find service")) {
+			alreadyStopped := act == "uninstall" && runtime.GOOS == "darwin" &&
+				(strings.Contains(string(b), "Could not find service") || strings.Contains(string(b), "Boot-out failed: 3: No such process"))
+			if !alreadyStopped {
 				return fmt.Errorf("%w: %s", e, b)
 			}
 		}

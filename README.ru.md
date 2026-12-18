@@ -43,4 +43,4 @@ ferry
 
 Ferry пока в разработке. Если удалить файл на одной машине, он исчезнет и на другой. Начните с пустых папок и храните резервную копию заметок отдельно.
 
-[Ручная настройка](docs/guide.ru.md) · [Инструкция для агента](docs/agent-setup.md) · [Безопасность](SECURITY.md) · [Лицензия MIT](LICENSE) · [English](README.md)
+[Ручная настройка](docs/guide.ru.md) · [Инструкция для агента](docs/agent-setup.md) · [Безопасность](SECURITY.md) · [Удаление через `ferry uninstall`](docs/guide.ru.md#uninstall) · [Лицензия MIT](LICENSE) · [English](README.md)

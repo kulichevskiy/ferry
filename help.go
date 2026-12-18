@@ -84,7 +84,7 @@ Commands
   Access       join, requests, approve, revoke
   Folders      add, status, sync, pause, resume, ignore
   Files        history, restore, trash, deletions, conflicts, resolve
-  Operations   run, service, recovery, help
+  Operations   run, service, recovery, uninstall, help
 
 Use ferry help COMMAND or ferry COMMAND --help, e.g. ferry sync --help.
 Use --json for scripts. Use --dry-run then --apply-plan ID for grants.
@@ -458,7 +458,31 @@ to remove autostart. For a foreground process use Ctrl+C.`,
 
 Run ferry service stop first. Remove the service registration on this
 computer. The binary, local folders, keys, membership and history remain.
-Use ferry help revoke to withdraw another device's access.`,
+Use ferry help revoke to withdraw another device's access.
+Use ferry uninstall to remove the program as well.`,
+
+	"uninstall": `ferry uninstall [--purge] [--dry-run | --apply-plan ID] [--json]
+
+On macOS or Linux, remove the matching user service and Ferry itself.
+Run as the service user. Stop a foreground ferry run first. Homebrew
+and Debian installs use their package manager. Shared installs affect
+other users too. Standalone installs remove only the invoked executable.
+
+  ferry uninstall                      Choose whether to keep the profile
+  ferry uninstall --purge --dry-run    Review a clean uninstall
+  ferry uninstall --purge              Type DELETE to erase the profile
+
+The profile defaults to FERRY_HOME or the service's profile, then ~/.ferry.
+Purging erases local history, objects, logs, identity, recovery and SSH
+forwarding keys. Export owner recovery keys first (ferry help recovery).
+Synced folders, remote grants and other devices stay unchanged.
+
+In scripts use --dry-run --json and review the plan. Replace --dry-run
+with --apply-plan ID and keep the same flags. Without --purge the profile
+stays on disk. A changed plan requires another review. No --yes override.
+
+Windows: as administrator run ferry service stop and ferry service
+uninstall if installed, then delete the extracted executable after exit.`,
 
 	"history": `ferry history GROUP FILE
 

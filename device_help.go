@@ -45,7 +45,9 @@ Methods
 
 Use SSH keys with known_hosts for scripts. Only the interactive wizard
 can offer an SSH login prompt. Never send passwords through JSON.
-Use the same install method for updates and restart existing services.`,
+Check service_active before upgrades. On the remote device stop the
+service with ferry service stop or quit a foreground ferry run. Use
+the original install method, then restart the matching service.`,
 		"discover": `ferry discover [--json]
 List paired devices, explicit Host aliases and visible Tailscale nodes.
 Confirm identities independently before sharing. No enrollment occurs.`,

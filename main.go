@@ -32,7 +32,7 @@ func parse(args []string) ([]string, options, error) {
 			continue
 		}
 		switch s {
-		case "--keep-both", "--session", "--yes", "--fix", "--auto-start", "--relay", "--linger", "--local", "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
+		case "--purge", "--keep-both", "--session", "--yes", "--fix", "--auto-start", "--relay", "--linger", "--local", "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
 			opts[s] = "true"
 		case "--input-json", "--group", "--path", "--via", "--key", "--base", "--trust", "--method", "--mode", "--target", "--days", "--rules", "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
 			i++
@@ -133,6 +133,13 @@ func main() {
 				}
 			} else if s, ok := v["help"]; ok {
 				fmt.Println(s)
+			} else if v["uninstalled"] == true {
+				fmt.Println("✓ Ferry uninstalled. Synced folders kept.")
+				if v["profile_removed"] == true {
+					fmt.Println("✓ Local profile removed.")
+				}
+			} else if v["cancelled"] == true {
+				fmt.Println("Uninstall cancelled. Nothing changed.")
 			} else {
 				for _, k := range slices.Sorted(maps.Keys(v)) {
 					value := v[k]
@@ -161,6 +168,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if len(pos) == 0 || pos[0] == "help" || opt["--help"] != "" {
 		return showHelp(pos)
 	}
+	if pos[0] != "uninstall" && opt["--purge"] != "" {
+		return response(nil, 2, errors.New("--purge is only for ferry uninstall"))
+	}
 	if pos[0] == "version" {
 		return response(result{"version": version, "protocol": protocol}, 0, nil)
 	}
@@ -169,6 +179,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 	}
 	if opt["--dry-run"] != "" && opt["--apply-plan"] != "" || opt["--require"] != "" && opt["--all"] != "" {
 		return response(nil, 2, errors.New("incompatible options"))
+	}
+	if pos[0] == "uninstall" {
+		return uninstallCLI(home, pos, opt)
 	}
 	home, e = stateHome(home)
 	if e != nil {

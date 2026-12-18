@@ -15,7 +15,11 @@ import (
 )
 
 func interactiveInit(args []string) bool {
-	return (len(args) == 0 || len(args) == 1 && args[0] == "init") && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+	return (len(args) == 0 || len(args) == 1 && args[0] == "init") && interactiveTerminal()
+}
+
+func interactiveTerminal() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
 func stateHome(home string) (string, error) {

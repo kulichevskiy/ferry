@@ -344,3 +344,69 @@ func TestSSHForwardKeyActivation(t *testing.T) {
 		t.Fatal("replaced a working key")
 	}
 }
+
+func TestProvisionActiveService(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix management host")
+	}
+	t.Setenv("FERRY_NETWORK", "loopback")
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir)
+	cfg := filepath.Join(dir, "ssh-config")
+	a := sshDevice(t, "owner", cfg)
+	// Exercise the real inspection script with a disposable PATH. Only the
+	// inspection command may reach the local shell.
+	for name, script := range map[string]string{
+		"ssh":       "for s do :; done\n[ \"$s\" = \"$INSPECT\" ] || exit 99\nexec /bin/sh -c \"$s\"",
+		"id":        "echo 123",
+		"launchctl": "[ \"$*\" = 'print gui/123/org.ferry.sync' ]",
+		"ferry":     "echo '{\"version\":\"0.1.0-local\",\"protocol\":\"ferry/1\"}'",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("INSPECT", inspectHost)
+	info := a.cmd(0, "provision", "peer", "--method", "inspect")
+	if info["service_active"] != true || info["installed"] != "0.1.0-local" {
+		t.Fatal(info)
+	}
+	for _, method := range []string{"brew", "apt", "binary"} {
+		r := a.cmd(5, "provision", "peer", "--method", method, "--dry-run")
+		if r["error"] != stopBeforeUpgrade || r["plan"] != nil {
+			t.Fatal(r)
+		}
+	}
+}
+
+func TestPrepareUnresponsiveService(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix management host")
+	}
+	t.Setenv("FERRY_NETWORK", "loopback")
+	d := newDevice(t, "peer")
+	a, err := openApp(d.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	listener, err := net.Listen("unix", controlPath(d.home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			var b [1024]byte
+			conn.Read(b[:])
+			conn.Close()
+		}
+	}()
+	q := string(encode(setupRequest{Action: "prepare"}))
+	r := d.cmd(1, "bridge-rpc", "--input-json", q)
+	if !strings.Contains(fmt.Sprint(r["error"]), "ferry service start") || !strings.Contains(fmt.Sprint(r["error"]), "Continue setup") {
+		t.Fatal(r)
+	}
+}

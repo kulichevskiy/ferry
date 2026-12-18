@@ -2,7 +2,7 @@
 
 [Обзор](../README.ru.md) · [English](guide.md) · [Инструкция для агента](agent-setup.md) · [Безопасность](../SECURITY.md)
 
-[Установка](#install) · [SSH без Tailscale](#ssh) · [Tailscale](#connect) · [Проверка](#verify) · [Автозапуск](#background-service) · [Свой vault](#vault) · [Настройки](#configure) · [Восстановление файлов](#recover-files) · [Диагностика](#troubleshoot)
+[Установка](#install) · [SSH без Tailscale](#ssh) · [Tailscale](#connect) · [Проверка](#verify) · [Автозапуск](#background-service) · [Свой vault](#vault) · [Настройки](#configure) · [Восстановление файлов](#recover-files) · [Удаление](#uninstall) · [Диагностика](#troubleshoot)
 
 <a id="install"></a>
 ## Установка
@@ -17,6 +17,8 @@
 brew install kulichevskiy/tap/ferry
 ferry version --json
 ```
+
+Если Homebrew сообщает `untrusted tap`, проверьте источник и разрешите только формулу Ferry командой `brew trust --formula kulichevskiy/tap/ferry`. Повторите установку.
 
 <a id="apt"></a>
 ### APT на Debian и Ubuntu
@@ -35,11 +37,11 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
 1. Установите Ferry на ноутбуке и запустите `ferry` от имени владельца файлов. На всех устройствах нужна одинаковая версия. Обновляйте службу вместе с CLI. Сохраните существующие ключи и состояние. У одной папки один владелец.
 2. Выберите имя устройства и папку. Tab дополняет пути. Проверьте количество файлов и права доступа. Сделайте отдельную резервную копию. Выберите **No, start a new sync**, затем **Connect a device** и имя группы. По умолчанию оно совпадает с именем папки. Проверьте предложенные исключения для Obsidian, кода или фотографий.
 3. Выберите SSH-псевдоним или введите `user@host` для сервера на Linux или macOS. Ноутбук остаётся владельцем. Сверьте ключ хоста по доверенному каналу. При необходимости выберите установку через Homebrew, APT или подписанный бинарник. APT добавляет системный источник и требует прав администратора. Мастер отдельно спросит о выделенном ключе и работе службы Linux после выхода из SSH. Ввод пароля обрабатывает OpenSSH.
-4. Проверьте удалённый профиль. Разрешите автозапуск на обеих машинах или в отдельном терминале сервера запустите `ferry run` и оставьте его открытым. Ретрансляцию включайте только на доверенном сервере.
+4. Проверьте удалённый профиль. Разрешите автозапуск на обеих машинах или в отдельном терминале сервера запустите `ferry run` и оставьте его открытым. В вопросе **Allow relay** выберите **n**, если этому устройству не нужно передавать зашифрованный трафик между другими компьютерами. Прямой обмен по SSH работает при любом ответе.
 5. Сверьте оба ключа с `ferry identity` на соответствующих машинах. **Customize settings** позволяет изменить удалённый путь, базовую папку, доверие и права. По умолчанию разрешены чтение и запись. Для доступа только на чтение выберите пустую папку. Проверьте план и конфликты. Для непустой удалённой папки подтвердите наличие резервных копий и объединение. При изменении плана проверьте его заново.
 6. Выберите проверку в обе стороны или выполните `ferry test GROUP --peer NAME`. Ferry создаст временные файлы в двух папках с правом записи и проверит изменённый ответ. Для проверки реальных копий и автоматического обмена см. [проверку](#verify). Повторный запуск `ferry` открывает панель устройств, заявок и прерванных настроек.
 
-Если сервер уже настроен на Tailscale, перед подключением по SSH разрешите локальный порт командой `ferry device alternate on` на сервере и проверьте его через `ferry device`.
+Если сервер уже настроен на Tailscale, перед подключением по SSH разрешите локальный порт командой `ferry device alternate on` на сервере. Выполните `ferry device` и дождитесь появления адреса `127.0.0.1` с портом в поле `alternate_listener`.
 
 Для подключения по Tailscale выберите найденный узел и ожидание заявки. На втором устройстве запустите `ferry`, выберите **Join an existing sync**, Tailscale, имя владельца и группу. Сверьте ключи и ID заявки, предоставьте доступ и проверьте план. У владельца с SSH при необходимости включите дополнительное подключение в **Manage devices**. Если доступен только сервер, выберите **Join through an existing member** и укажите проверенный ключ владельца. Сервер сохранит заявку до решения владельца. Продолжить можно через **Review access or resume setup**. До проверки первого обмена оставьте службу подключаемой машины остановленной.
 
@@ -60,8 +62,8 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
   trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
   cd "$work"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.3.0/install.sh -o install.sh
-  hash=7ca49063ac25d8586de3d90c18fea8cc4daf3efd8a4728ca81489dce0006010c
+    https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/install.sh -o install.sh
+  hash=a7f220ff981f5ee89df8f0db8234bcdd77865f7307b387de06df306dd7f05ed9
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -71,7 +73,7 @@ sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/s
 )
 ```
 
-Продолжайте только после успешной установки. Ожидаемые версия и протокол — `v0.3.0` и `ferry/1`. Установщик оставляет службы и настройки оболочки без изменений. Если нужно, добавьте первую строку в профиль оболочки для новых терминалов.
+Продолжайте только после успешной установки. Ожидаемые версия и протокол — `v0.3.1` и `ferry/1`. Установщик оставляет службы и настройки оболочки без изменений. Если нужно, добавьте первую строку в профиль оболочки для новых терминалов.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -82,15 +84,15 @@ ferry help start
 
 ### Windows x64 · PowerShell
 
-Скачайте [ZIP для Windows](https://github.com/kulichevskiy/ferry/releases/download/v0.3.0/ferry-v0.3.0-windows-amd64.zip). Скопируйте значение **Windows ZIP SHA-256** из [описания релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.0). Откройте PowerShell в папке с архивом и вставьте хеш по запросу. Команды проверят архив до распаковки и настроят PATH для текущего сеанса.
+Скачайте [ZIP для Windows](https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/ferry-v0.3.1-windows-amd64.zip). Скопируйте значение **Windows ZIP SHA-256** из [описания релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.1). Откройте PowerShell в папке с архивом и вставьте хеш по запросу. Команды проверят архив до распаковки и настроят PATH для текущего сеанса.
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $zip = "ferry-v0.3.0-windows-amd64.zip"
-  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.3.0 release page").Trim()
+  $zip = "ferry-v0.3.1-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.3.1 release page").Trim()
   if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
-  $bin = Join-Path $HOME "Ferry-v0.3.0"
+  $bin = Join-Path $HOME "Ferry-v0.3.1"
   if (Test-Path $bin) { throw "Choose a new directory" }
   Expand-Archive -LiteralPath $zip -DestinationPath $bin
   $env:Path = "$bin;$env:Path"
@@ -513,6 +515,17 @@ ferry status notes
 
 Новая политика сначала включает только замену владельца и выбранного участника. Перед возвратом доступа другим машинам проверьте файлы и состав группы. В ключе восстановления нет резервной копии файлов.
 
+<a id="uninstall"></a>
+## Удаление Ferry
+
+На macOS и Linux запустите `ferry uninstall` от имени пользователя службы. Если `ferry run` открыт в терминале, сначала остановите его через Ctrl+C. Сверьте путь к службе, программе и профилю. Оставьте профиль, если хотите сохранить ключ устройства при переустановке. Чтобы начать с нуля, выберите удаление профиля и введите `DELETE`. Синхронизируемые папки и другие устройства останутся как есть.
+
+- Команда `ferry uninstall --purge --dry-run` покажет план полной очистки. Для удаления выполните `ferry uninstall --purge`. Вы потеряете локальную базу, историю, копии файлов в профиле, журналы, ключ устройства, ключи восстановления владельца и выделенные SSH-ключи. **Сначала** сохраните ключи восстановления для каждой своей группы командой `ferry recovery export GROUP --output FILE` в защищённом месте вне профиля и всех синхронизируемых папок.
+- Если `FERRY_HOME` не задан, Ferry возьмёт профиль из своей службы. При отсутствии службы — из `~/.ferry`. Если пути расходятся, служба изменена вручную или в профиле есть незнакомые файлы, полная очистка остановится. Другие профили и разрешения SSH на серверах сохранятся.
+- Для пакетной установки Ferry вызовет Homebrew или удалит Debian-пакет через `dpkg`. Удаление общей установки затронет всех пользователей. При ручной установке Ferry удалит запущенный бинарник. Источники пакетов останутся. Чтобы отключить источник APT, удалите только файл Ferry `/etc/apt/sources.list.d/ferry.sources` и выполните `sudo apt update`.
+
+**На Windows и в версиях до v0.3.0 включительно** остановите службу через `ferry service stop` и уберите её через `ferry service uninstall`, если она установлена. На Windows нужны права администратора. Затем выполните `brew uninstall kulichevskiy/tap/ferry`, `sudo apt remove ferry` или удалите распакованный бинарник. Профиль сохранится.
+
 <a id="update"></a>
 ## Обновление и офлайн-установка
 
@@ -521,13 +534,13 @@ ferry status notes
 - Homebrew — `brew update && brew upgrade kulichevskiy/tap/ferry`.
 - APT — `sudo apt update && sudo apt install --only-upgrade ferry`.
 
-Запустите `ferry run` или `ferry service start`. Проверьте `ferry version --json`, `ferry doctor` и обмен с нужным устройством. Новая версия должна совпасть на всех машинах. Для удаления пакета после отключения службы используйте `brew uninstall kulichevskiy/tap/ferry` или `sudo apt remove ferry`. Чтобы отключить репозиторий APT, удалите только созданный для Ferry файл `/etc/apt/sources.list.d/ferry.sources` и выполните `sudo apt update`.
+Запустите `ferry run` или `ferry service start`. Проверьте `ferry version --json`, `ferry doctor` и обмен с нужным устройством. Новая версия должна совпасть на всех машинах.
 
 ### Обновление ручной установки
 
 В macOS и Linux для обновления добавьте `--replace` к строке `sh install.sh` в проверенном блоке установки. Если бинарник находится в другом каталоге, укажите его через `--bin DIR`. В Windows распакуйте новую версию в отдельный каталог и проверьте, какой файл запускается.
 
-Для **офлайн-установки релиза** на macOS или Linux перенесите в один каталог `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` и ZIP своей платформы из [релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.0). Перейдите в этот каталог, сверьте SHA-256 скрипта по [инструкции выше](#install) и только при совпадении выполните `sh install.sh --from .`. Для Windows заранее сохраните доверенное значение Windows ZIP SHA-256 из описания релиза и используйте тот же блок PowerShell с локальным ZIP.
+Для **офлайн-установки релиза** на macOS или Linux перенесите в один каталог `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` и ZIP своей платформы из [релиза](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.1). Перейдите в этот каталог, сверьте SHA-256 скрипта по [инструкции выше](#install) и только при совпадении выполните `sh install.sh --from .`. Для Windows заранее сохраните доверенное значение Windows ZIP SHA-256 из описания релиза и используйте тот же блок PowerShell с локальным ZIP.
 
 ### Собственные сборки
 
@@ -542,6 +555,8 @@ python3 scripts/install.py /media/ferry-VERSION-darwin-amd64.zip \
 
 <a id="troubleshoot"></a>
 ## Диагностика
+
+Если при подключении по SSH после обновления появляется `EOF`, проверьте на удалённом устройстве путь службы, профиль и `ferry version`. Убедитесь, что можно прервать обмен во всех его группах. Перезапустите службу командами `ferry service stop` и `ferry service start`, проверьте `ferry doctor`. На компьютере владельца откройте `ferry` и выберите **Continue setup**. Существующий профиль сохранится.
 
 | Симптом | Что проверить |
 | --- | --- |

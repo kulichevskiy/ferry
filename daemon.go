@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"os"
@@ -29,17 +30,31 @@ type reply struct {
 
 func controlPath(home string) string { return filepath.Join(home, "control.sock") }
 func forward(home string, args []string, opt options) ([]byte, int) {
+	// A newly installed CLI may be talking to a stale or unresponsive daemon.
+	// Bound the read-only setup probe without timing out a sync or attach.
+	var request setupRequest
+	prepare := len(args) == 1 && args[0] == "bridge-rpc" &&
+		json.Unmarshal([]byte(opt["--input-json"]), &request) == nil && request.Action == "prepare"
+	fail := func(err error) ([]byte, int) {
+		if prepare {
+			err = fmt.Errorf("remote Ferry service is not responding. On that device check the service and profile, then run ferry service stop and ferry service start. Choose Continue setup on the owner. %w", err)
+		}
+		return response(nil, 1, err)
+	}
 	conn, e := net.DialTimeout("unix", controlPath(home), time.Second)
 	if e != nil {
-		return response(nil, 1, e)
+		return fail(e)
 	}
 	defer conn.Close()
+	if prepare {
+		conn.SetDeadline(time.Now().Add(15 * time.Second))
+	}
 	if e = json.NewEncoder(conn).Encode(command{args, opt}); e != nil {
-		return response(nil, 1, e)
+		return fail(e)
 	}
 	var r reply
 	if e = json.NewDecoder(conn).Decode(&r); e != nil {
-		return response(nil, 1, e)
+		return fail(e)
 	}
 	return r.Data, r.Code
 }

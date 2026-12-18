@@ -332,6 +332,8 @@ func (w *wizard) provision(host, method, question string, extra ...string) (resu
 	return r, e
 }
 
+const stopBeforeUpgrade = "the remote Ferry service is active. Run ferry service stop on that device before updating. This pauses all its groups. Reopen Ferry here and choose Continue setup"
+
 func (w *wizard) connectHost(n, host string) error {
 	closeLogin, e := w.login(host)
 	if e != nil {
@@ -347,6 +349,9 @@ func (w *wizard) connectHost(n, host string) error {
 		method, _ := r["recommended"].(string)
 		opts := []string{method}
 		if r["installed"] != "" {
+			if r["service_active"] == true {
+				return fmt.Errorf("%s · Ferry %v · %s", host, r["installed"], stopBeforeUpgrade)
+			}
 			if method == "custom" {
 				return errors.New("update the existing custom installation and restart its service first")
 			}

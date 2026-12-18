@@ -43,4 +43,4 @@ Test a note and an image both ways, then show me how to check sync.
 
 Ferry is experimental. Deleting a file also deletes it on other devices. Start with empty folders and keep a separate backup of your notes.
 
-[Manual setup](docs/guide.md) · [Agent instructions](docs/agent-setup.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Русский](README.ru.md)
+[Manual setup](docs/guide.md) · [Agent instructions](docs/agent-setup.md) · [Security](SECURITY.md) · [Remove with `ferry uninstall`](docs/guide.md#uninstall) · [MIT license](LICENSE) · [Русский](README.ru.md)

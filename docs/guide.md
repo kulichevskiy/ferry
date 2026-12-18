@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Русский](guide.ru.md) · [Agent instructions](agent-setup.md) · [Security](../SECURITY.md)
 
-[Install](#install) · [SSH without Tailscale](#ssh) · [Tailscale](#connect) · [Verify](#verify) · [Run in the background](#background-service) · [Use an existing vault](#vault) · [Configure](#configure) · [Recover files](#recover-files) · [Troubleshoot](#troubleshoot)
+[Install](#install) · [SSH without Tailscale](#ssh) · [Tailscale](#connect) · [Verify](#verify) · [Run in the background](#background-service) · [Use an existing vault](#vault) · [Configure](#configure) · [Recover files](#recover-files) · [Uninstall](#uninstall) · [Troubleshoot](#troubleshoot)
 
 <a id="install"></a>
 ## Install
@@ -17,6 +17,8 @@ Use [the Ferry tap](https://github.com/kulichevskiy/homebrew-tap) on Apple Silic
 brew install kulichevskiy/tap/ferry
 ferry version --json
 ```
+
+If Homebrew reports an `untrusted tap`, verify the source and run `brew trust --formula kulichevskiy/tap/ferry` to trust just this formula. Retry the install.
 
 <a id="apt"></a>
 ### APT on Debian and Ubuntu
@@ -35,7 +37,7 @@ Check `apt-cache policy ferry` for `https://kulichevskiy.github.io/ferry` and ru
 1. Install Ferry on the laptop, then run `ferry` as the owner of the files. Use the same release on each device. If a service is already running, update it along with the CLI. Keep your existing state and device key. Never initialize two owners for the same folder.
 2. Choose a device name and a folder. Tab completes paths. Check the file count and permissions. Back up existing files separately. Choose **No, start a new sync**, **Connect a device** and a group name. The default name comes from your folder. Review suggested exclusions for Obsidian, code or photos.
 3. Choose an SSH alias or enter `user@host` for a Unix server. The laptop remains the owner. Verify the SSH host key through a trusted channel. Select Homebrew, APT or the signed user binary if installation is needed. APT adds a system source and requires administrative access. The wizard asks separately before creating a forwarding key or enabling Linux linger for operation after logout. Credentials stay with OpenSSH.
-4. Review the remote profile and automatic sync settings. A matching user service can be started on both sides. If you choose manual operation, run `ferry run` on the server in a separate terminal. Leave that process running. For a server already using Tailscale, authorize the SSH loopback listener there with `ferry device alternate on` and check `ferry device`. Choose relay only for a trusted host.
+4. Review the remote profile and automatic sync settings. A matching user service can be started on both sides. If you choose manual operation, run `ferry run` on the server in a separate terminal. Leave that process running. For a server already using Tailscale, authorize the SSH loopback listener there with `ferry device alternate on` and check `ferry device`. Wait for `alternate_listener` to show a loopback address. Leave **Allow relay** off unless you want this host to forward encrypted traffic between other devices. Direct SSH sync works either way.
 5. Check both device keys against `ferry identity` on their respective machines. Use **Customize settings** to change the destination, future base, setup permissions or role. Default access is read and write. Use an empty folder for read-only access. Review uploads, downloads and conflicts before connecting. For a populated remote folder verify independent backups and confirm the merge. A changed plan requires another review.
 6. Select the optional round-trip check or use `ferry test GROUP --peer NAME`. This writes reserved temporary files on two writable roots and checks the edited reply. For actual replica and watcher checks follow [Verify](#verify). Run `ferry` again to manage devices, see pending requests and resume an interrupted connection.
 
@@ -58,8 +60,8 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
   trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
   cd "$work"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.3.0/install.sh -o install.sh
-  hash=7ca49063ac25d8586de3d90c18fea8cc4daf3efd8a4728ca81489dce0006010c
+    https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/install.sh -o install.sh
+  hash=a7f220ff981f5ee89df8f0db8234bcdd77865f7307b387de06df306dd7f05ed9
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -69,7 +71,7 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
 )
 ```
 
-Continue only after a successful install. Expect `v0.3.0` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
+Continue only after a successful install. Expect `v0.3.1` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -80,15 +82,15 @@ ferry help start
 
 ### Windows x64 · PowerShell
 
-Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.3.0/ferry-v0.3.0-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.0). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
+Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/ferry-v0.3.1-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.1). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $zip = "ferry-v0.3.0-windows-amd64.zip"
-  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.3.0 release page").Trim()
+  $zip = "ferry-v0.3.1-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.3.1 release page").Trim()
   if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
-  $bin = Join-Path $HOME "Ferry-v0.3.0"
+  $bin = Join-Path $HOME "Ferry-v0.3.1"
   if (Test-Path $bin) { throw "Choose a new directory" }
   Expand-Archive -LiteralPath $zip -DestinationPath $bin
   $env:Path = "$bin;$env:Path"
@@ -511,6 +513,17 @@ ferry status notes
 
 The new policy initially includes only the replacement and the selected survivor. Verify the files and membership before restoring other devices' access. The recovery key contains no file backup.
 
+<a id="uninstall"></a>
+## Uninstall Ferry
+
+On macOS or Linux, run `ferry uninstall` as the user who runs Ferry. Stop a foreground `ferry run` with Ctrl+C first. Check the displayed service, binary and profile. Keep the profile to reuse your device identity after reinstalling. For a fresh start, choose to erase it and type `DELETE`. Synced folders and other devices stay untouched.
+
+- Preview full removal with `ferry uninstall --purge --dry-run`. If you want to proceed, run `ferry uninstall --purge`. This deletes the local database, history, objects, logs, device key, owner recovery keys and dedicated SSH keys. Export each owner's recovery material **first** with `ferry recovery export GROUP --output FILE` to a private location outside the profile and all synced folders.
+- Ferry checks `FERRY_HOME` first, then the matching service definition, then `~/.ferry`. A conflicting profile, a custom service or unknown files during purge require manual review. Other profiles and remote SSH grants remain.
+- Ferry calls Homebrew or removes the Debian package with `dpkg`. A shared installation affects other users. For a standalone install Ferry deletes the executable you launched. Package sources stay configured. To disable the APT source, remove only Ferry's `/etc/apt/sources.list.d/ferry.sources` and run `sudo apt update`.
+
+**Older versions including v0.3.0 and Windows**. If installed, stop the service with `ferry service stop` and remove it with `ferry service uninstall` (administrator on Windows). Then use `brew uninstall kulichevskiy/tap/ferry`, `sudo apt remove ferry` or delete the extracted binary. These steps keep your profile.
+
 <a id="update"></a>
 ## Updates and offline installation
 
@@ -519,13 +532,13 @@ Stop the running process or service before upgrading and back up the roots and p
 - Homebrew uses `brew update && brew upgrade kulichevskiy/tap/ferry`.
 - APT uses `sudo apt update && sudo apt install --only-upgrade ferry`.
 
-Restart `ferry run` or `ferry service start`. Check `ferry version --json`, `ferry doctor` and a strict exchange. Coordinate upgrades across devices. To remove the package after removing the service, use `brew uninstall kulichevskiy/tap/ferry` or `sudo apt remove ferry`. To disconnect the APT repository, remove only Ferry's `/etc/apt/sources.list.d/ferry.sources` file and run `sudo apt update`.
+Restart `ferry run` or `ferry service start`. Check `ferry version --json`, `ferry doctor` and a strict exchange. Coordinate upgrades across devices.
 
 ### Updating a manual installation
 
 On macOS and Linux, add `--replace` to the `sh install.sh` line in the verified installation block for an upgrade. For a custom location also pass `--bin DIR`. On Windows extract into a fresh directory and check which executable runs.
 
-For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.0) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
+For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.1) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
 
 ### Custom builds
 
@@ -540,6 +553,8 @@ python3 scripts/install.py /media/ferry-VERSION-darwin-amd64.zip \
 
 <a id="troubleshoot"></a>
 ## Troubleshooting
+
+If SSH setup reports `EOF` after an upgrade, check the service executable, profile and `ferry version` on the remote device. Coordinate downtime for all groups. Run `ferry service stop`, then `ferry service start` and check `ferry doctor`. On the owner, reopen `ferry` and choose **Continue setup**. Keep the existing profile.
 
 | Symptom | Check first |
 | --- | --- |
