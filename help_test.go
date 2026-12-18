@@ -40,7 +40,7 @@ func TestHelpTopics(t *testing.T) {
 		"init", "identity", "version", "add", "join", "requests", "approve", "revoke",
 		"status", "sync", "peers", "doctor", "run", "pause", "resume",
 		"history", "restore", "trash", "deletions", "conflicts", "resolve",
-		"service", "service install", "service start", "service stop", "service uninstall",
+		"service", "service install", "service start", "service stop", "service uninstall", "uninstall",
 		"ignore", "ignore explain", "ignore publish", "recovery", "recovery export", "recovery import",
 	} {
 		words := strings.Fields(command)

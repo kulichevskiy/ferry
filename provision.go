@@ -77,6 +77,9 @@ var installScript []byte
 
 const remotePath = `export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; `
 const inspectHost = remotePath + `if command -v ferry >/dev/null; then
+if launchctl print "gui/$(id -u)/org.ferry.sync" >/dev/null 2>&1 || systemctl --user is-active --quiet ferry.service >/dev/null 2>&1; then
+  echo service-active
+fi
 case "$(command -v ferry)" in
   /opt/homebrew/bin/ferry|/usr/local/bin/ferry) if command -v brew >/dev/null && brew list --versions kulichevskiy/tap/ferry >/dev/null 2>&1; then echo brew; else echo custom; fi ;;
   /usr/bin/ferry) if command -v dpkg-query >/dev/null && dpkg-query -W ferry >/dev/null 2>&1; then echo apt; else echo custom; fi ;;
@@ -260,6 +263,7 @@ func provisionCLI(home string, args []string, o options) ([]byte, int) {
 	var current struct{ Version, Protocol string }
 	method := o["--method"]
 	recommended := strings.TrimSpace(string(raw))
+	recommended, active := strings.CutPrefix(recommended, "service-active\n")
 	manager, details, installed := strings.Cut(recommended, "\n")
 	if installed {
 		if manager != "apt" && manager != "brew" && manager != "binary" && manager != "custom" || json.Unmarshal([]byte(details), &current) != nil || current.Version == "" {
@@ -272,12 +276,17 @@ func provisionCLI(home string, args []string, o options) ([]byte, int) {
 	} else if recommended != "brew" && recommended != "apt" && recommended != "binary" {
 		return response(nil, 1, errors.New("unexpected SSH response"))
 	}
-	out := result{"host": host, "method": method, "recommended": recommended, "installed": current.Version, "expected": version}
+	out := result{"host": host, "method": method, "recommended": recommended, "installed": current.Version, "expected": version, "service_active": active}
 	if method == "" || method == "inspect" {
 		return response(out, 0, nil)
 	}
-	if installed && (method == "apt" || method == "brew" || method == "binary") && method != manager {
-		return response(out, 5, errors.New("update the existing Ferry installation using its original method"))
+	if installed && (method == "apt" || method == "brew" || method == "binary") {
+		if active {
+			return response(out, 5, errors.New(stopBeforeUpgrade))
+		}
+		if method != manager {
+			return response(out, 5, errors.New("update the existing Ferry installation using its original method"))
+		}
 	}
 	script := ""
 	var data []byte

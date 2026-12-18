@@ -1,46 +1,36 @@
-# Ferry
+# ⚓ Ferry
 
-Ferry syncs folders between your computers over Tailscale or SSH. Each computer keeps a local copy. You can edit offline and sync when the devices reconnect.
+Ferry is a peer-to-peer file sync tool that connects your computers over SSH or Tailscale. Each computer keeps a local copy of your folders. You can edit files offline and sync when you reconnect.
 
-Save a whiteboard photo in Obsidian on your laptop. An agent on your Mac mini can turn the photo into a Markdown checklist. Ferry syncs the checklist back to your laptop without a plugin or a cloud drive.
+## Install
 
-Start on the computer that will control access. Ferry can install itself on a server over SSH.
-
-## Install without Go
-
-**Homebrew** on macOS
+**macOS** — run this in Terminal with [Homebrew](https://brew.sh/).
 
 ```sh
 brew install kulichevskiy/tap/ferry
 ```
 
-**Debian 12+ and Ubuntu 22.04+** with `curl`. The first command adds the [signed APT repository](docs/guide.md#apt).
+**Windows x64** — [download the ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/ferry-v0.3.1-windows-amd64.zip), [verify its checksum](docs/guide.md#windows), then choose **Extract All**. Open PowerShell in the extracted folder.
 
-```sh
-sudo curl -fsSL https://kulichevskiy.github.io/ferry/ferry.sources -o /etc/apt/sources.list.d/ferry.sources && sudo apt update && sudo apt install ferry
-```
+## First launch
 
-## Connect two computers
+Run `ferry` on macOS or `.\ferry.exe` in Windows PowerShell.
 
-```sh
-ferry
-```
+1. Name this computer and choose a folder.
+2. Select **No, start a new sync** → **Connect a device**. Enter the SSH address of a Mac or Linux machine, or [connect over Tailscale](docs/guide.md#connect).
+3. Check both device keys, folder paths and the first sync plan. Choose **Connect and start syncing**, then run the two-way test.
 
-1. Choose a folder, **Start a new sync** and **Connect a device**.
-2. Pick an SSH server or type `user@host`. Verify the keys and paths. Review installation and the first sync plan.
-3. Choose **Test synchronization** to check both directions. Run `ferry` again to open the dashboard.
-
-Use `ferry status` to check sync and `ferry --help` for commands. [Walkthrough](docs/guide.md#wizard) · [Other installation methods](docs/guide.md#install)
+Run Ferry again to open the dashboard. Use `ferry status` to check sync and `ferry --help` for all commands. On Windows, replace `ferry` with `.\ferry.exe`.
 
 ## Ask your agent
 
 ```text
 Set up Ferry using https://github.com/kulichevskiy/ferry/blob/main/docs/agent-setup.md.
-Ask me which computers and folders to connect and who owns the group.
-Verify both keys and backups. Show me the first sync plan and wait for approval.
-Test a note and an image both ways, then show me how to check sync.
+Ask which computers and folders to connect and who should control access.
+Check backups and device keys. Show me the first sync plan and wait for approval.
+Test both directions and show me how to check sync.
 ```
 
-Ferry is experimental. Deleting a file also deletes it on other devices. Start with empty folders and keep a separate backup of your notes.
+[Setup guide](docs/guide.md) · [Linux](docs/guide.md#apt) · [Uninstall](docs/guide.md#uninstall) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
-[Manual setup](docs/guide.md) · [Agent instructions](docs/agent-setup.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Русский](README.ru.md)
+Ferry is experimental. Deletions sync across devices. Keep a separate backup.
