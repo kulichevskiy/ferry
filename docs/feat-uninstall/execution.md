@@ -19,3 +19,9 @@ macOS arm64, Go 1.26.5, OpenSSH, short temporary roots and loopback. Input `b62a
 - Linux arm64 passed `go vet -mod=vendor ./...` and `go test -mod=vendor -race -count=1 -timeout 4m ./...` in the offline Go 1.26 Bookworm container. Installed and removed an isolated DEB with dpkg. The program and test profile were removed and the separate note was intact.
 
 Next steps are three platform jobs and a clean Codex review on the final head. Record subsequent review rounds here and verify the tag, signature, published archives, Homebrew formula and APT index after merge.
+
+## PR 6, round 1
+
+[PR #6](https://github.com/kulichevskiy/ferry/pull/6) opened as a draft and marked ready after verification. [Codex cleared 2dfc3f32f95e555263c35044f39ef08a044e6f47](https://github.com/kulichevskiy/ferry/pull/6#issuecomment-7835694468) with no findings. [Ubuntu and Windows passed](https://github.com/kulichevskiy/ferry/actions/runs/50261958498). macOS was queued when the maintainer requested English-only documentation. Returned the PR to draft for that change.
+
+The README now introduces peer-to-peer sync, installation on Mac and Windows, first launch and the agent prompt. Moved the three-device walkthrough into the English guide. Updated the release archive file list and checked the active documentation links. Go, module, installer and CI inputs are unchanged. Rebuilt tree `2653d91c740c45f4f7fbbbffce1b12dc83017df3` before this receipt with `python3 scripts/package.py v0.3.1 --test-key` in a temporary directory. All six ZIPs passed integrity and English-only documentation checks. Verified the temporary signature and installed the arm64 archive in isolation with `scripts/install.py`. The binary reported v0.3.1 and returned the uninstall instructions. Require fresh CI and review on the updated PR.

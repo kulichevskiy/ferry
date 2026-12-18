@@ -9,8 +9,8 @@ import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC_DOCS = ('LICENSE', 'README.md', 'README.ru.md',
-               'docs/guide.md', 'docs/guide.ru.md', 'docs/agent-setup.md', 'docs/ssh-lab.ru.md',
+PUBLIC_DOCS = ('LICENSE', 'README.md',
+               'docs/guide.md', 'docs/agent-setup.md',
                'CONTRIBUTING.md', 'SECURITY.md', 'AGENTS.md')
 TARGETS = ("darwin-arm64", "darwin-amd64", "linux-amd64", "linux-arm64", "windows-amd64")
 

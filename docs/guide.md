@@ -1,6 +1,6 @@
-# Install and use Ferry
+# ⚓ Ferry setup guide
 
-[Overview](../README.md) · [Русский](guide.ru.md) · [Agent instructions](agent-setup.md) · [Security](../SECURITY.md)
+[Overview](../README.md) · [Agent instructions](agent-setup.md) · [Security](../SECURITY.md)
 
 [Install](#install) · [SSH without Tailscale](#ssh) · [Tailscale](#connect) · [Verify](#verify) · [Run in the background](#background-service) · [Use an existing vault](#vault) · [Configure](#configure) · [Recover files](#recover-files) · [Uninstall](#uninstall) · [Troubleshoot](#troubleshoot)
 
@@ -47,6 +47,16 @@ Use **Manage devices** for routes, access, per-device base folders and trust. **
 
 **Folder settings** controls exclusions and local retention (30 days by default, or `forever`). Inspect excluded files before sharing. Only enable trusted plugins. **Check Ferry** shows attention events and repair plans. User sessions can show desktop alerts. Headless systems can use `ferry events --json`. Use `ferry --help` and `ferry help connect` for scripts. The following manual instructions include the traditional workflow where the joining computer can reach the owner.
 
+<a id="three-devices"></a>
+### Connect a third computer through a server
+
+If both computers can reach the same SSH server, the first can keep control of the group. These steps give the server a readable copy.
+
+1. On the first computer, [connect the server](#wizard) and verify both directions. Use `ferry status` to check its device name. These examples use `storage` for the server and `notes` for the group.
+2. On the third computer, verify SSH access to the server. Run Ferry, select an empty folder and choose **Join through an existing member**. Enter the server address and group name. Verify the owner's full public key and the server identity. Keep the service stopped during review.
+3. On the owner, run `ferry sync notes --require storage`. Open **Review access or resume setup**, match the request ID, key and device name, then approve the intended role. Sync with the server again.
+4. On the third computer, resume setup and review the plan before the first sync. Check a note and an image [in both directions](#verify). For manual tests, sync the sending computer with the server first, then sync the receiver.
+
 <a id="direct"></a>
 ### Direct download for macOS and Linux
 
@@ -80,6 +90,7 @@ ferry version --json
 ferry help start
 ```
 
+<a id="windows"></a>
 ### Windows x64 · PowerShell
 
 Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/ferry-v0.3.1-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.1). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
