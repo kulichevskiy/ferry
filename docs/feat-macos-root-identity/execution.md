@@ -15,4 +15,6 @@ The new macOS root identifier is local to the device. Keep the updated CLI and s
 
 ## Remote handoff
 
-Open a draft, mark it ready after local checks, then verify all three platform jobs and a clean Codex review on the final head. Record any follow-up fixes here. Leave the PR open.
+[PR #7](https://github.com/kulichevskiy/ferry/pull/7) opened as a draft and was marked ready after the local checks. The [first CI run](https://github.com/kulichevskiy/ferry/actions/runs/50845393768) passed on Ubuntu, macOS and Windows. [Codex reviewed `f92e7ca4cb0e8c9196742809865a73eeb154fe94`](https://github.com/kulichevskiy/ferry/pull/7#issuecomment-7918992233) and reported no major issues. There were no findings or threads to resolve.
+
+The follow-up commit only records these results. The Go and module input digest is unchanged. For the final head, use the [current checks](https://github.com/kulichevskiy/ferry/pull/7/checks) and the [Codex review summary with the reviewed commit](https://github.com/kulichevskiy/ferry/pull/7#issuecomment-7918951880). Require all three jobs to pass and a completed review without findings on that same head. Leave the PR open.
