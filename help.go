@@ -76,6 +76,7 @@ Everyday use
   ferry status          List your groups, local paths and last contacts
   ferry sync GROUP      Send and receive changes now
   ferry doctor          Check the listener, watcher and folders
+  ferry logs --follow   Watch local sync attempts and error categories
 
 Commands
   Setup        discover, provision, connect, test, invitations, invite, accept
@@ -84,7 +85,7 @@ Commands
   Access       join, requests, approve, revoke
   Folders      add, status, sync, pause, resume, ignore
   Files        history, restore, trash, deletions, conflicts, resolve
-  Operations   run, service, recovery, uninstall, help
+  Operations   run, service, logs, repair-root, recovery, uninstall, help
 
 Use ferry help COMMAND or ferry COMMAND --help, e.g. ferry sync --help.
 Use --json for scripts. Use --dry-run then --apply-plan ID for grants.
@@ -363,6 +364,33 @@ The requests count here refers to deletion proposals.
 
 Status shows past contacts. To verify a connection now, use
 ferry sync notes --require NAME. See ferry help sync for exit codes.`,
+
+	"logs": `ferry logs [GROUP] [--lines N] [--follow] [--json]
+
+Show the last 30 local sync attempts, oldest first. Filter by group name.
+Use --lines 0 --follow to wait for new attempts only. Stop with Ctrl+C.
+This reads activity.log and its previous file without starting a sync.
+
+  ferry logs notes --lines 10
+  ferry logs --follow --json
+
+Group labels are short hashes. Terminal times are local. JSON uses UTC
+and returns {"logs":[...]} or one object per line with --follow.
+Older daemons log only exit codes. See ferry help sync for the codes.
+Check ferry status GROUP and ferry doctor for current details.`,
+
+	"repair-root": `ferry repair-root GROUP (--dry-run | --apply-plan ID) [--json]
+
+On macOS only, bind a legacy folder to its volume UUID after a device
+number change. Verify the original mount and backups first. Stop the
+matching service. All indexed files must still match, including inodes.
+
+  ferry repair-root notes --dry-run --json
+  ferry repair-root notes --apply-plan ID --json
+
+Review the group, path, file count and pause state. Replace ID with the
+returned plan. This changes only local state and preserves the pause
+setting. Check ferry doctor before restarting the updated service.`,
 
 	"doctor": `ferry doctor [--fix [--dry-run | --apply-plan ID]]
 

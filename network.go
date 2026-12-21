@@ -21,6 +21,7 @@ import (
 )
 
 const protocol = "ferry/1"
+const sshHandshakeFailure = "SSH tunnel or Ferry handshake failed"
 
 func loopback() bool { return os.Getenv("FERRY_NETWORK") == "loopback" }
 
@@ -237,7 +238,7 @@ func (a *app) dialDirect(ctx context.Context, addr, pin string, ssh bool) (link,
 	if e = conn.HandshakeContext(handshake); e != nil {
 		raw.Close()
 		if ssh && !errors.Is(e, denied) {
-			return link{}, fmt.Errorf("SSH tunnel or Ferry handshake failed (check known_hosts, login, forwarding and listener): %w", e)
+			return link{}, fmt.Errorf(sshHandshakeFailure+" (check known_hosts, login, forwarding and listener): %w", e)
 		}
 		return link{}, e
 	}

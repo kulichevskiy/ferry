@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -121,20 +120,6 @@ func (a *app) extract(g *group, path, id, dest string) error {
 		return errors.New("export failed integrity check")
 	}
 	return nil
-}
-func (a *app) logEvent(group string, code int) {
-	path := filepath.Join(a.home, "activity.log")
-	if s, e := os.Stat(path); e == nil && s.Size() > 1<<20 {
-		if os.Rename(path, path+".1") != nil {
-			return
-		}
-	}
-	f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
-	if e != nil {
-		return
-	}
-	defer f.Close()
-	fmt.Fprintf(f, "%s group=%s code=%d backups=%d\n", time.Now().UTC().Format(time.RFC3339), hash([]byte(group))[:8], code, len(a.groups[group].Backups))
 }
 func (a *app) diagnose(discover bool) (result, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)

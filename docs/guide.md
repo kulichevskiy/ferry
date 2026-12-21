@@ -377,7 +377,7 @@ Install once. Wait for `listening` on both sides, then repeat the [delivery chec
 
 | Platform | Service and checks |
 | --- | --- |
-| macOS | User LaunchAgent `~/Library/LaunchAgents/org.ferry.sync.plist`. Use `launchctl print "gui/$(id -u)/org.ferry.sync"` in a logged-in GUI session. Verify macOS folder permissions, especially Desktop and Documents. |
+| macOS | The user LaunchAgent `~/Library/LaunchAgents/org.ferry.sync.plist` starts Ferry when you sign in after a restart. Use `launchctl print "gui/$(id -u)/org.ferry.sync"` in a logged-in GUI session. Verify macOS folder permissions, especially Desktop and Documents. |
 | Linux | User systemd unit `~/.config/systemd/user/ferry.service`. Use `systemctl --user status ferry.service` and `journalctl --user -u ferry.service -n 50`. Running after logout requires an active user manager. |
 | Windows | Administrator privileges for service management. Verify `Get-Service Ferry`. Grant `NT SERVICE\Ferry` access to the executable, state, selected folders and local Tailscale. Check ACLs before starting. Use foreground mode if these requirements cannot be met. |
 
@@ -579,7 +579,65 @@ If SSH setup reports `EOF` after an upgrade, check the service executable, profi
 | `state already in use` or `control.sock` error | Check for a second process, state permissions and socket path length. Stop the duplicate through its service manager. Keep the database and keys intact. |
 | Quarantine or denied access | Stop automatic edits and verify member keys and current policy with the owner. Never clear the database as a repair. |
 
-For local diagnostics use `ferry help` and `tail -n 30 "$HOME/.ferry/activity.log"` with the appropriate state path. Redact personal details before opening an [issue](https://github.com/kulichevskiy/ferry/issues). Report sensitive problems [privately](../SECURITY.md).
+### Activity logs
+
+Ferry shows a **Sync error** after five minutes of trouble with an active folder, an offline peer, the listener or the watcher. Check `ferry events` for the group, `ferry status GROUP` for the last failure and peer contact, and `ferry doctor` for current folder and service checks.
+
+With a build that supports `ferry help logs`, run these commands on the affected device. Replace `notes` with the group name.
+
+```sh
+ferry logs
+ferry logs notes --lines 10 --json
+ferry logs notes --follow
+ferry logs --lines 0 --follow --json
+```
+
+The default view shows the last 30 matching local sync attempts in order, with local times. Use Ctrl+C to stop following. JSON uses UTC. A snapshot looks like this.
+
+```json
+{"logs":[{"time":"2026-03-02T10:00:20Z","group":"ab5aa970","code":1,"backups":0,"reason":"root_device_changed"}]}
+```
+
+With `--follow --json`, each line is a single entry. `--lines 0` skips the existing history. Group labels are the first eight hex digits of the group name's SHA-256 hash. Filtering uses the same hash and works even when the daemon is stopped. An empty result means no matching entries are available. It does not confirm delivery.
+
+- `root_device_changed` means the filesystem device number differs while the inode matches. This can happen after a restart. `root_identity_changed` means the folder identity no longer matches. Verify the original volume, directory and backups before any recovery. Ferry keeps the identity check in force. Do not edit the database or re-add the group.
+- `ssh_tunnel_or_handshake_failed` means a connection attempt failed during SSH forwarding or the Ferry handshake. Check `ferry peers` and the SSH troubleshooting steps above. `listener_error` and `watcher_error` flags point to `ferry doctor`.
+
+The reader checks `activity.log` and its previous file `activity.log.1` in the same `FERRY_HOME`. Ferry rotates the log at about 1 MiB and keeps one previous file. No sync runs when viewing logs. Dry runs are excluded. Releases through v0.3.1 only recorded exit codes and backup counts per group. The new reader can show those entries with general categories from `ferry help sync`. Detailed reasons require the updated process doing the sync. With an older CLI on macOS or Linux, use `tail -n 30 -F "${FERRY_HOME:-$HOME/.ferry}/activity.log"`.
+
+Keep logs private. Redact personal details before opening an [issue](https://github.com/kulichevskiy/ferry/issues). Report sensitive problems [privately](../SECURITY.md).
+
+<a id="mac-root"></a>
+### Verifying the original folder on macOS
+
+The development build pins each local sync root to the volume UUID and directory inode when macOS provides a UUID. A reboot can change the device number without changing either of these. On filesystems without a UUID, new folders retain the device and inode check. Ferry never falls back to the device number for a folder already pinned to a UUID.
+
+After you sign in, the service retries automatically if the disk or a peer is late. Once the original volume and directory are back at the configured path, a UUID-pinned folder can sync again without manual repair. A different volume at that path stays blocked. Each Mac stores its own pins, so update each one that needs this behavior.
+
+This changes the local `RootID` value in the existing SQLite group record. The wire protocol, membership, file format and revision history stay the same. A matching legacy root upgrades on the next save after verification. Versions through v0.3.1 cannot open a UUID-pinned root. Keep the updated CLI and service together on this Mac. Back up the entire profile and folders before upgrading. Other devices can upgrade separately.
+
+If a **legacy** root already shows `root_device_changed`, first verify that the expected volume is mounted at the original path and check independent backups. Do not rely on an inode alone. Coordinate downtime for all groups, stop the service with `ferry service stop` or stop the foreground process, and make a private backup of the stopped profile. Use the updated binary for the following commands.
+
+```sh
+ferry repair-root notes --dry-run --json
+```
+
+Example preview for a paused group
+
+```json
+{"group":"notes","path":"/Users/writer/notes","files":12,"paused":true,"plan":"…"}
+```
+
+Verify the group, exact path, count and pause state. Use the actual plan from this preview in place of `PLAN_ID`.
+
+```sh
+ferry repair-root notes --apply-plan PLAN_ID --json
+ferry doctor --json
+```
+
+Both steps require a changed device number, the original directory inode, a usable volume UUID and a nonempty index without pending filesystem operations. Every included file must match its indexed path, inode and contents. A mismatch stops the repair. Preserve both copies and investigate any discrepancy. The command cannot override a UUID mismatch or approve a replacement folder.
+
+Success includes `"repaired":true`. The command updates only local state and preserves the pause setting. For active groups review `ferry sync GROUP --dry-run --json` with the intended peer before restarting the updated service. Keep deliberately paused groups paused. Confirm delivery with [the sync checks](#verify).
 
 ## Development
 

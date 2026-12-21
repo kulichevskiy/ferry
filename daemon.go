@@ -278,10 +278,9 @@ func (a *app) watch(ctx context.Context) {
 			g := a.groups[name]
 			if !g.Paused {
 				_, _, e := a.syncGroup(name, options{"--timeout": "5m"})
-				if e != nil && !errors.Is(e, denied) {
+				if e != nil && !errors.Is(e, denied) && !slices.Contains(g.Warnings, e.Error()) {
 					g.Warnings = append(g.Warnings, e.Error())
 				}
-
 			}
 		}
 		a.mu.Unlock()
