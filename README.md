@@ -10,7 +10,7 @@ Ferry is a peer-to-peer file sync tool that connects your computers over SSH or 
 brew install kulichevskiy/tap/ferry
 ```
 
-**Windows x64** — [download the ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/ferry-v0.3.1-windows-amd64.zip), [verify its checksum](docs/guide.md#windows), then choose **Extract All**. Open PowerShell in the extracted folder.
+**Windows x64** — [download the ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.4.0/ferry-v0.4.0-windows-amd64.zip), [verify its checksum](docs/guide.md#windows), then choose **Extract All**. Open PowerShell in the extracted folder.
 
 ## First launch
 
@@ -22,9 +22,9 @@ Run `ferry` on macOS or `.\ferry.exe` in Windows PowerShell.
 
 Run Ferry again to open the dashboard. Use `ferry status` to check sync and `ferry --help` for all commands. On Windows, replace `ferry` with `.\ferry.exe`.
 
-For a **Sync error** notification, check `ferry doctor` and `ferry status`. In a build with [activity logs](docs/guide.md#activity-logs), use `ferry logs --follow` to watch sync attempts. The v0.3.1 release writes numeric codes to `~/.ferry/activity.log`.
+For a **Sync error** notification, check `ferry doctor` and `ferry status`. Use `ferry logs --follow` to [watch sync attempts](docs/guide.md#activity-logs) and see why they failed.
 
-On macOS, development builds use a stable volume UUID when available. If a folder registered with an older release stops after a restart, see [verifying the original folder](docs/guide.md#mac-root) before using `ferry repair-root`.
+On macOS, Ferry v0.4.0 uses a stable volume UUID when available so a restart can change the device number without interrupting sync. If a folder registered with an older release stops after a restart, see [verifying the original folder](docs/guide.md#mac-root) before using `ferry repair-root`.
 
 ## Ask your agent
 

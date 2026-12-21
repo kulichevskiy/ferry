@@ -70,8 +70,8 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
   trap 'rm -f "$work/install.sh" && rmdir "$work"' EXIT
   cd "$work"
   curl -q --proto '=https' --proto-redir '=https' -fsSL \
-    https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/install.sh -o install.sh
-  hash=a7f220ff981f5ee89df8f0db8234bcdd77865f7307b387de06df306dd7f05ed9
+    https://github.com/kulichevskiy/ferry/releases/download/v0.4.0/install.sh -o install.sh
+  hash=d545d335336f5393f8dd6428529229790f63745af7b2efe5774bf0e4e912f57c
   if command -v sha256sum >/dev/null; then
     printf '%s  install.sh\n' "$hash" | sha256sum -c -
   else
@@ -81,7 +81,7 @@ Use the same commands on Apple Silicon, Intel Macs and Linux x86-64 or ARM64. Yo
 )
 ```
 
-Continue only after a successful install. Expect `v0.3.1` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
+Continue only after a successful install. Expect `v0.4.0` and `ferry/1`. The installer leaves services and shell profiles alone. Add the first line to your shell profile if needed in new terminals.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -93,15 +93,15 @@ ferry help start
 <a id="windows"></a>
 ### Windows x64 · PowerShell
 
-Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.3.1/ferry-v0.3.1-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.1). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
+Download the [Windows ZIP](https://github.com/kulichevskiy/ferry/releases/download/v0.4.0/ferry-v0.4.0-windows-amd64.zip). Copy the **Windows ZIP SHA-256** from the [release notes](https://github.com/kulichevskiy/ferry/releases/tag/v0.4.0). Open PowerShell in the download directory and paste the hash when prompted. The check runs before extraction. PATH changes apply to this session.
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $zip = "ferry-v0.3.1-windows-amd64.zip"
-  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.3.1 release page").Trim()
+  $zip = "ferry-v0.4.0-windows-amd64.zip"
+  $hash = (Read-Host "Windows ZIP SHA-256 from the Ferry v0.4.0 release page").Trim()
   if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw "Checksum mismatch" }
-  $bin = Join-Path $HOME "Ferry-v0.3.1"
+  $bin = Join-Path $HOME "Ferry-v0.4.0"
   if (Test-Path $bin) { throw "Choose a new directory" }
   Expand-Archive -LiteralPath $zip -DestinationPath $bin
   $env:Path = "$bin;$env:Path"
@@ -538,6 +538,8 @@ On macOS or Linux, run `ferry uninstall` as the user who runs Ferry. Stop a fore
 <a id="update"></a>
 ## Updates and offline installation
 
+On macOS, upgrade the CLI and service together. Once Ferry saves a [volume UUID for a folder](#mac-root), versions through v0.3.1 cannot open it.
+
 Stop the running process or service before upgrading and back up the roots and private state. If a service for a Homebrew installation references a versioned `Cellar` path, run `ferry service uninstall` first and `ferry service install` after upgrading under the same `FERRY_HOME`. This preserves the files and keys.
 
 - Homebrew uses `brew update && brew upgrade kulichevskiy/tap/ferry`.
@@ -549,7 +551,7 @@ Restart `ferry run` or `ferry service start`. Check `ferry version --json`, `fer
 
 On macOS and Linux, add `--replace` to the `sh install.sh` line in the verified installation block for an upgrade. For a custom location also pass `--bin DIR`. On Windows extract into a fresh directory and check which executable runs.
 
-For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.3.1) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
+For an **offline release install** on macOS or Linux, transfer `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the matching ZIP from the [release](https://github.com/kulichevskiy/ferry/releases/tag/v0.4.0) together. Change to that directory, check the script against the SHA-256 [above](#install) and only on a match run `sh install.sh --from .`. For Windows, bring the trusted Windows ZIP SHA-256 from the release notes along with the ZIP and use the same PowerShell block.
 
 ### Custom builds
 
@@ -583,7 +585,7 @@ If SSH setup reports `EOF` after an upgrade, check the service executable, profi
 
 Ferry shows a **Sync error** after five minutes of trouble with an active folder, an offline peer, the listener or the watcher. Check `ferry events` for the group, `ferry status GROUP` for the last failure and peer contact, and `ferry doctor` for current folder and service checks.
 
-With a build that supports `ferry help logs`, run these commands on the affected device. Replace `notes` with the group name.
+Run these commands on the affected device. Replace `notes` with the group name.
 
 ```sh
 ferry logs
@@ -610,7 +612,7 @@ Keep logs private. Redact personal details before opening an [issue](https://git
 <a id="mac-root"></a>
 ### Verifying the original folder on macOS
 
-The development build pins each local sync root to the volume UUID and directory inode when macOS provides a UUID. A reboot can change the device number without changing either of these. On filesystems without a UUID, new folders retain the device and inode check. Ferry never falls back to the device number for a folder already pinned to a UUID.
+Ferry v0.4.0 pins each local sync root to the volume UUID and directory inode when macOS provides a UUID. A reboot can change the device number without changing either of these. On filesystems without a UUID, new folders retain the device and inode check. Ferry never falls back to the device number for a folder already pinned to a UUID.
 
 After you sign in, the service retries automatically if the disk or a peer is late. Once the original volume and directory are back at the configured path, a UUID-pinned folder can sync again without manual repair. A different volume at that path stays blocked. Each Mac stores its own pins, so update each one that needs this behavior.
 
