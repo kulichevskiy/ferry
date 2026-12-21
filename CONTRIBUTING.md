@@ -27,6 +27,12 @@ go build -trimpath -o ./bin/ferry .
 
 Run `go test -count=1 ./...` where the race detector is unavailable. Use a short temporary directory such as `TMPDIR=/tmp` on macOS if a control socket path becomes too long. Keep `FERRY_NETWORK=loopback` confined to tests. It selects a random port on 127.0.0.1. Use `doctor --json` to find the test listener. For manual tests give each process a different temporary `FERRY_HOME` and a separate temporary root.
 
+On macOS, the opt-in remount test creates two disposable APFS images using `hdiutil`. It checks that an unrelated volume at the same path is rejected, starts a loopback daemon with the original folder missing, then mounts the same volume under a different device number. It verifies automatic delivery both ways and a final no-change pass. The test requires permission to mount disk images.
+
+```sh
+TMPDIR=/private/tmp FERRY_NETWORK=loopback FERRY_APFS_TEST=1 go test -race -count=1 -v -run '^TestMacSyncAfterRemount$' .
+```
+
 ### Code map
 
 | Area | Files |

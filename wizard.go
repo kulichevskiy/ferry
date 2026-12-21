@@ -234,7 +234,7 @@ func (w *wizard) configure(cfg config, groups map[string]setupFolder, draft setu
 			return nil
 		}
 	}
-	if fileIdentity(report.path) != report.rootID || report.rootID == "" {
+	if rootIdentity(report.path) != report.rootID || report.rootID == "" {
 		return errors.New("folder changed during setup. Scan it again")
 	}
 	if !existing {

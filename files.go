@@ -84,12 +84,74 @@ func portable(p string) bool {
 	return true
 }
 func fold(p string) string { return strings.ToLower(norm.NFC.String(p)) }
-func openRoot(g *group) (*os.Root, error) {
-	st, e := os.Lstat(g.Path)
-	if e != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 || g.RootID == "" || fileIdentity(g.Path) != g.RootID {
-		return nil, errors.New("folder root unavailable or changed; synchronization paused")
+
+var (
+	errRootUnavailable = errors.New("folder root unavailable; synchronization paused")
+	errRootChanged     = errors.New("folder identity changed; synchronization paused")
+	errDeviceChanged   = errors.New("folder device number changed; verify the mount before syncing")
+)
+
+// Keep the legacy device:inode identity for filesystems without a UUID.
+// Once a UUID is pinned, an unavailable UUID must fail closed.
+func inspectRoot(path string) (*os.Root, string, string, error) {
+	st, err := os.Lstat(path)
+	if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		return nil, "", "", errRootUnavailable
 	}
-	return os.OpenRoot(g.Path)
+	id := fileIdentity(path)
+	if id == "" {
+		return nil, "", "", errRootUnavailable
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, "", "", err
+	}
+	opened, err := root.Stat(".")
+	if err != nil || !os.SameFile(st, opened) || id != fileIdentity(path) {
+		root.Close()
+		return nil, "", "", errRootChanged
+	}
+	return root, id, volumeIdentity(root), nil
+}
+
+func rootIdentity(path string) string {
+	root, legacy, stable, err := inspectRoot(path)
+	if err != nil {
+		return ""
+	}
+	root.Close()
+	if stable != "" {
+		return stable
+	}
+	return legacy
+}
+
+func deviceChanged(saved, current string) bool {
+	_, oldInode, _ := strings.Cut(saved, ":")
+	_, inode, _ := strings.Cut(current, ":")
+	return saved != current && inode != "" && inode == oldInode && !strings.Contains(inode, ":")
+}
+
+func openRoot(g *group) (*os.Root, error) {
+	if g.RootID == "" {
+		return nil, errRootUnavailable
+	}
+	root, legacy, stable, err := inspectRoot(g.Path)
+	if err != nil {
+		return nil, err
+	}
+	if g.RootID == stable || g.RootID == legacy {
+		// Upgrade a verified legacy pin on the next normal group save.
+		if stable != "" {
+			g.RootID = stable
+		}
+		return root, nil
+	}
+	root.Close()
+	if deviceChanged(g.RootID, legacy) {
+		return nil, errDeviceChanged
+	}
+	return nil, errRootChanged
 }
 func readRules(g *group) ([]string, error) {
 	r, e := openRoot(g)

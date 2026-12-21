@@ -459,9 +459,10 @@ func (a *app) syncGroup(name string, opt options) (result, int, error) {
 			g.Offline = offline
 		}
 		if e := a.save(name); e != nil {
+			a.logEvent(name, 1, "state_save_failed")
 			return out, 1, e
 		}
-		a.logEvent(name, code)
+		a.logEvent(name, code, syncReason(out, code, err))
 	}
 	return out, code, err
 }

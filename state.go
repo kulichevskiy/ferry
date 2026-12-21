@@ -173,7 +173,7 @@ func (a *app) takeOwnership(p *policy, secret ed25519.PrivateKey) {
 	a.sign(p)
 }
 func newGroup(path string) *group {
-	return &group{Path: path, RootID: fileIdentity(path), Policy: policy{Members: map[string]member{}}, Requests: map[string]request{}, Revisions: map[string]revision{}, Disk: map[string]entry{}, Seen: map[string]int64{}, Last: map[string]int64{}}
+	return &group{Path: path, RootID: rootIdentity(path), Policy: policy{Members: map[string]member{}}, Requests: map[string]request{}, Revisions: map[string]revision{}, Disk: map[string]entry{}, Seen: map[string]int64{}, Last: map[string]int64{}}
 }
 func exclusive(path string, data []byte) error {
 	f, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

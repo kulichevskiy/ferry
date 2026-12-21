@@ -22,6 +22,10 @@ Run `ferry` on macOS or `.\ferry.exe` in Windows PowerShell.
 
 Run Ferry again to open the dashboard. Use `ferry status` to check sync and `ferry --help` for all commands. On Windows, replace `ferry` with `.\ferry.exe`.
 
+For a **Sync error** notification, check `ferry doctor` and `ferry status`. In a build with [activity logs](docs/guide.md#activity-logs), use `ferry logs --follow` to watch sync attempts. The v0.3.1 release writes numeric codes to `~/.ferry/activity.log`.
+
+On macOS, development builds use a stable volume UUID when available. If a folder registered with an older release stops after a restart, see [verifying the original folder](docs/guide.md#mac-root) before using `ferry repair-root`.
+
 ## Ask your agent
 
 ```text

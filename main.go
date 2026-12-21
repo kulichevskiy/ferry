@@ -32,9 +32,9 @@ func parse(args []string) ([]string, options, error) {
 			continue
 		}
 		switch s {
-		case "--purge", "--keep-both", "--session", "--yes", "--fix", "--auto-start", "--relay", "--linger", "--local", "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
+		case "--follow", "--purge", "--keep-both", "--session", "--yes", "--fix", "--auto-start", "--relay", "--linger", "--local", "--json", "--all", "--read-only", "--read-write", "--dry-run", "--help":
 			opts[s] = "true"
-		case "--input-json", "--group", "--path", "--via", "--key", "--base", "--trust", "--method", "--mode", "--target", "--days", "--rules", "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
+		case "--lines", "--input-json", "--group", "--path", "--via", "--key", "--base", "--trust", "--method", "--mode", "--target", "--days", "--rules", "--version", "--transport", "--name", "--port", "--owner", "--profile", "--require", "--timeout", "--apply-plan", "--use-file", "--confirm", "--cancel", "--output", "--input", "--peer":
 			i++
 			if i >= len(args) || (s == "--apply-plan" && strings.TrimSpace(args[i]) == "") || strings.HasPrefix(args[i], "--") || args[i] == "-h" {
 				return nil, nil, fmt.Errorf("missing value for %s", s)
@@ -115,6 +115,9 @@ func main() {
 		os.Exit(startWizard(os.Getenv("FERRY_HOME")))
 	}
 	out, code := runCLI(os.Getenv("FERRY_HOME"), os.Args[1:])
+	if len(out) == 0 { // The follow command streamed its output directly.
+		os.Exit(code)
+	}
 	if slices.Contains(os.Args, "--json") {
 		fmt.Println(string(out))
 	} else {
@@ -129,6 +132,13 @@ func main() {
 				for _, key := range slices.Sorted(maps.Keys(groups)) {
 					if item, ok := groups[key].(map[string]any); ok {
 						showFolder(item)
+					}
+				}
+			} else if v["logs"] != nil {
+				var snapshot struct{ Logs []logEntry }
+				if json.Unmarshal(out, &snapshot) == nil {
+					for _, entry := range snapshot.Logs {
+						fmt.Println(entry)
 					}
 				}
 			} else if s, ok := v["help"]; ok {
@@ -168,6 +178,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 	if len(pos) == 0 || pos[0] == "help" || opt["--help"] != "" {
 		return showHelp(pos)
 	}
+	if _, lines := opt["--lines"]; (lines || opt["--follow"] != "") && pos[0] != "logs" {
+		return response(nil, 2, errors.New("--lines and --follow are only for ferry logs"))
+	}
 	if pos[0] != "uninstall" && opt["--purge"] != "" {
 		return response(nil, 2, errors.New("--purge is only for ferry uninstall"))
 	}
@@ -186,6 +199,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 	home, e = stateHome(home)
 	if e != nil {
 		return response(nil, 1, e)
+	}
+	if pos[0] == "logs" {
+		return logsCLI(home, pos[1:], opt)
 	}
 	if pos[0] == "doctor" && opt["--fix"] != "" {
 		return repairCLI(home, opt)
@@ -268,6 +284,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 		}
 	}
 	a, e := openApp(home)
+	if errors.Is(e, busy) && pos[0] == "repair-root" {
+		return response(nil, 5, errors.New("stop the matching Ferry service before root repair"))
+	}
 	if errors.Is(e, busy) && pos[0] != "run" {
 		return forward(home, pos, opt)
 	}
@@ -275,6 +294,9 @@ func runCLI(home string, args []string) ([]byte, int) {
 		return response(nil, 1, e)
 	}
 	defer a.close()
+	if pos[0] == "repair-root" {
+		return response(a.repairRoot(pos[1:], opt))
+	}
 	if pos[0] == "run" {
 		return a.run()
 	}
